@@ -1,0 +1,116 @@
+@page "/hospital/requests"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+
+<PageTitle>Blood requests · BloodLink</PageTitle>
+
+<PageHeader Title="Blood requests" Subtitle="@_hospital?.Name">
+    <MudButton Href="/hospital/requests/new" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+               Disabled="@(_hospital is not { IsVerified: true })">Create request</MudButton>
+</PageHeader>
+
+@if (_hospital is { IsVerified: false })
+{
+    <MudAlert Severity="@(_hospital.IsRejected ? Severity.Error : Severity.Warning)" Class="mb-4">
+        @(_hospital.IsRejected ? "Your hospital verification was rejected. Please contact the BloodLink admin." : "Your hospital is awaiting admin verification. You can post requests once it is verified.")
+    </MudAlert>
+}
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No requests yet.</MudAlert>
+}
+else
+{
+    <MudTable Items="_items" Hover="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Patient</MudTh>
+            <MudTh>Group</MudTh>
+            <MudTh>Units</MudTh>
+            <MudTh>Urgency</MudTh>
+            <MudTh>Required by</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Patient">@context.PatientName</MudTd>
+            <MudTd DataLabel="Group"><b>@context.BloodGroup.ToDisplay()</b></MudTd>
+            <MudTd DataLabel="Units">@context.UnitsConfirmed / @context.UnitsRequired confirmed</MudTd>
+            <MudTd DataLabel="Urgency"><MudChip T="string" Size="Size.Small" Color="@BloodLinkTheme.UrgencyColor(context.Urgency)">@context.Urgency</MudChip></MudTd>
+            <MudTd DataLabel="Required by">@context.RequiredBy.ToString("dd MMM, HH:mm")</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@BloodLinkTheme.StatusColor(context.Status)">@context.Status</MudChip></MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => ToggleAsync(context))">
+                    @(_open == context.Id ? "Hide responses" : "Responses")
+                </MudButton>
+                @if (context.Status is RequestStatus.Open or RequestStatus.PartiallyFilled)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Href="@($"/hospital/find-donors?requestId={context.Id}")">Find donors</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => CancelAsync(context))">Cancel</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+        <ChildRowContent>
+            @if (_open == context.Id)
+            {
+                <MudTr>
+                    <td colspan="7" class="pa-4" style="background:#fafafa">
+                        @if (_responses.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2">No donor responses yet. Matching donors were notified when the request was posted.</MudText>
+                        }
+                        else
+                        {
+                            <MudSimpleTable Dense="true" Outlined="true">
+                                <thead><tr><th>Donor</th><th>Group</th><th>Phone</th><th>Email</th><th>Response</th><th>When</th></tr></thead>
+                                <tbody>
+                                    @foreach (var r in _responses)
+                                    {
+                                        <tr>
+                                            <td>@r.DonorName</td>
+                                            <td>@r.BloodGroup.ToDisplay()</td>
+                                            <td>@(r.Status == ResponseStatus.Confirmed ? r.DonorPhone : "hidden")</td>
+                                            <td>@(r.Status == ResponseStatus.Confirmed ? r.DonorEmail : "hidden")</td>
+                                            <td><MudChip T="string" Size="Size.Small" Color="@(r.Status == ResponseStatus.Confirmed ? Color.Success : Color.Default)">@r.Status</MudChip></td>
+                                            <td>@r.RespondedAt.ToString("dd MMM, HH:mm")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        }
+                    </td>
+                </MudTr>
+            }
+        </ChildRowContent>
+    </MudTable>
+}
+
+@code {
+    private HospitalDto? _hospital;
+    private List<RequestSummaryDto> _items = [];
+    private List<ResponseDto> _responses = [];
+    private int? _open;
+
+    protected override async Task LoadAsync()
+    {
+        _hospital = await Hospitals.GetByUserAsync(UserId);
+        _items = await Requests.GetForHospitalAsync(UserId);
+    }
+
+    private async Task ToggleAsync(RequestSummaryDto r)
+    {
+        if (_open == r.Id) { _open = null; return; }
+        _responses = await Requests.GetResponsesAsync(r.Id, UserId);
+        _open = r.Id;
+    }
+
+    private async Task CancelAsync(RequestSummaryDto r)
+    {
+        if (await TryAsync(() => Requests.CancelAsync(UserId, r.Id), "Request cancelled. Confirmed donors were notified."))
+            await LoadAsync();
+    }
+}

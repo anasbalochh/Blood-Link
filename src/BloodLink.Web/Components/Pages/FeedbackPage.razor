@@ -1,0 +1,28 @@
+@page "/feedback"
+@attribute [Authorize]
+@inherits AppComponentBase
+
+<PageTitle>Feedback · BloodLink</PageTitle>
+
+<PageHeader Title="Share your feedback" Subtitle="Approved feedback appears on the BloodLink home page." />
+
+<MudPaper Class="pa-4" Style="max-width:640px">
+    <MudText Typo="Typo.subtitle1">How was your experience?</MudText>
+    <MudRating @bind-SelectedValue="_rating" Size="Size.Large" Class="mb-3" />
+    <MudTextField T="string" @bind-Value="_comment" Label="Comment" Lines="4" MaxLength="1000" Variant="Variant.Outlined" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" Disabled="@(_rating == 0 || string.IsNullOrWhiteSpace(_comment))" OnClick="SubmitAsync">Submit</MudButton>
+</MudPaper>
+
+@code {
+    private int _rating = 5;
+    private string _comment = "";
+
+    private async Task SubmitAsync()
+    {
+        if (await TryAsync(() => FeedbackSvc.SubmitAsync(UserId, _rating, _comment), "Thanks! An admin will review your feedback."))
+        {
+            _comment = "";
+            _rating = 5;
+        }
+    }
+}

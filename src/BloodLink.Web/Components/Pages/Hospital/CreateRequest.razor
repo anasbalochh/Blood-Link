@@ -1,0 +1,112 @@
+@page "/hospital/requests/new"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+
+<PageTitle>Create blood request · BloodLink</PageTitle>
+
+<PageHeader Title="Create blood request" Subtitle="Matching donors within the search radius are notified as soon as you post." />
+
+@if (_hospital is { IsVerified: false })
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4">Your hospital must be verified by an admin before you can post requests.</MudAlert>
+}
+
+<MudPaper Class="pa-6" Style="max-width:760px">
+    <EditForm Model="_model" OnValidSubmit="OnValidSubmitAsync">
+        <DataAnnotationsValidator />
+        <MudGrid>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_model.PatientName" Label="Patient name" For="@(() => _model.PatientName)" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="BloodGroup" @bind-Value="_model.BloodGroup" Label="Blood group" Variant="Variant.Outlined" ToStringFunc="@(g => g.ToDisplay())">
+                    @foreach (var g in Enum.GetValues<BloodGroup>())
+                    {
+                        <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="int" @bind-Value="_model.UnitsRequired" Label="Units required (1-10)" Min="1" Max="10" For="@(() => _model.UnitsRequired)" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="Urgency" @bind-Value="_model.Urgency" Label="Urgency" Variant="Variant.Outlined">
+                    @foreach (var u in Enum.GetValues<Urgency>())
+                    {
+                        <MudSelectItem Value="u">@u</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudDatePicker @bind-Date="_date" Label="Required by (date)" MinDate="DateTime.Today" DateFormat="dd MMM yyyy" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTimePicker @bind-Time="_time" Label="Time" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="int" @bind-Value="_model.RadiusKm" Label="Search radius (km)" Min="1" Max="100" For="@(() => _model.RadiusKm)" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_model.Address" Label="Hospital address (geocoded with Nominatim)" Variant="Variant.Outlined"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.MyLocation" OnAdornmentClick="LocateAsync"
+                              HelperText="@_locationText" />
+            </MudItem>
+        </MudGrid>
+        <div class="d-flex justify-end gap-2 mt-6">
+            <MudButton Href="/hospital/requests" Variant="Variant.Text">Cancel</MudButton>
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _hospital is not { IsVerified: true })">Post request</MudButton>
+        </div>
+    </EditForm>
+</MudPaper>
+
+@code {
+    private readonly CreateRequestDto _model = new();
+    private HospitalDto? _hospital;
+    private DateTime? _date = DateTime.Today.AddDays(1);
+    private TimeSpan? _time = new TimeSpan(18, 0, 0);
+    private string _locationText = "";
+    private bool _busy;
+
+    protected override async Task LoadAsync()
+    {
+        _hospital = await Hospitals.GetByUserAsync(UserId);
+        if (_hospital is null) return;
+        _model.Address = _hospital.Address;
+        _model.Latitude = _hospital.Latitude;
+        _model.Longitude = _hospital.Longitude;
+        _locationText = $"{_hospital.Latitude:F4}, {_hospital.Longitude:F4} · hospital location";
+    }
+
+    private async Task LocateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_model.Address)) return;
+        _locationText = "Looking up address...";
+        var point = await Hospitals.GeocodeAsync(_model.Address);
+        if (point is null)
+        {
+            _locationText = "Address not found - the hospital location will be used.";
+            _model.Latitude = _hospital?.Latitude;
+            _model.Longitude = _hospital?.Longitude;
+        }
+        else
+        {
+            _model.Latitude = point.Latitude;
+            _model.Longitude = point.Longitude;
+            _locationText = $"{point.Latitude:F4}, {point.Longitude:F4} · location confirmed";
+        }
+    }
+
+    private async Task OnValidSubmitAsync()
+    {
+        _model.RequiredBy = _date?.Date.Add(_time ?? TimeSpan.FromHours(18));
+        _busy = true;
+        var ok = await TryAsync(async () =>
+        {
+            var id = await Requests.CreateAsync(UserId, _model);
+            var matches = await Matching.FindDonorsAsync(id);
+            Snackbar.Add($"Request posted. {matches.Count} matching donor(s) notified.", Severity.Success);
+        });
+        _busy = false;
+        if (ok) Nav.NavigateTo("/hospital/requests");
+    }
+}

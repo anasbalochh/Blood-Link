@@ -1,0 +1,95 @@
+@page "/hospital/appointments"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+@using BloodLink.Application.Services
+
+<PageTitle>Appointments · BloodLink</PageTitle>
+
+<PageHeader Title="Appointments" Subtitle="Record the donation when the donor has given blood. The batch is added to inventory automatically.">
+    <MudDatePicker Date="_date" DateChanged="DateChangedAsync" Label="Day" Clearable="true" DateFormat="ddd dd MMM" Style="max-width:200px" HelperText="Clear to see all" />
+</PageHeader>
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No appointments@(_date is null ? "" : " on this day").</MudAlert>
+}
+else
+{
+    <MudTable Items="_items" Hover="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Slot</MudTh>
+            <MudTh>Donor</MudTh>
+            <MudTh>Group</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Slot">@context.SlotStart.ToString("ddd dd MMM, HH:mm")</MudTd>
+            <MudTd DataLabel="Donor">@context.DonorName @(context.BloodRequestId is null ? "" : "(for request)")</MudTd>
+            <MudTd DataLabel="Group"><b>@context.BloodGroup.ToDisplay()</b></MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@BloodLinkTheme.StatusColor(context.Status)">@context.Status</MudChip></MudTd>
+            <MudTd DataLabel="Actions">
+                @if (context.Status is AppointmentStatus.Booked or AppointmentStatus.Rescheduled)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Open(context))">Record donation</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+        <ChildRowContent>
+            @if (_recording?.AppointmentId == context.Id)
+            {
+                <MudTr>
+                    <td colspan="5" class="pa-4" style="background:#fafafa">
+                        <MudGrid>
+                            <MudItem xs="6" sm="2"><MudNumericField T="int" @bind-Value="_recording.Units" Label="Units" Min="1" Max="2" /></MudItem>
+                            <MudItem xs="6" sm="3">
+                                <MudSelect T="string" @bind-Value="_recording.Component" Label="Component">
+                                    @foreach (var c in InventoryService.Components)
+                                    {
+                                        <MudSelectItem Value="c">@c</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="5"><MudTextField @bind-Value="_recording.Notes" Label="Notes (Hb, BP, ...)" /></MudItem>
+                            <MudItem xs="12" sm="2" Class="d-flex align-center gap-2">
+                                <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="RecordAsync">Save</MudButton>
+                                <MudButton Variant="Variant.Text" OnClick="@(() => _recording = null)">Close</MudButton>
+                            </MudItem>
+                        </MudGrid>
+                    </td>
+                </MudTr>
+            }
+        </ChildRowContent>
+    </MudTable>
+}
+
+@code {
+    private DateTime? _date;
+    private List<AppointmentDto> _items = [];
+    private RecordDonationDto? _recording;
+
+    protected override async Task LoadAsync() =>
+        _items = await Appointments.GetForHospitalAsync(UserId, _date is null ? null : DateOnly.FromDateTime(_date.Value));
+
+    private async Task DateChangedAsync(DateTime? d)
+    {
+        _date = d;
+        await LoadAsync();
+    }
+
+    private void Open(AppointmentDto a) => _recording = new RecordDonationDto { AppointmentId = a.Id };
+
+    private async Task RecordAsync()
+    {
+        if (_recording is null) return;
+        if (await TryAsync(() => Appointments.RecordDonationAsync(UserId, _recording), "Donation recorded, points awarded and inventory updated."))
+        {
+            _recording = null;
+            await LoadAsync();
+        }
+    }
+}

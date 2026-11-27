@@ -1,0 +1,88 @@
+@page "/admin/reports"
+@attribute [Authorize(Roles = "Admin")]
+@inherits AppComponentBase
+
+<PageTitle>Reports · BloodLink</PageTitle>
+
+<PageHeader Title="Reports dashboard" Subtitle="@($"As of {DateTime.Now:dd MMM yyyy, HH:mm}")" />
+
+@if (_r is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid Class="mb-2">
+        @foreach (var (label, value, note) in Tiles())
+        {
+            <MudItem xs="6" sm="4" md="2">
+                <MudPaper Class="pa-4" Style="height:100%">
+                    <MudText Class="stat-big">@value</MudText>
+                    <MudText Typo="Typo.body2">@label</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@note</MudText>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Donations per month</MudText>
+                <MudChart ChartType="ChartType.Bar" ChartSeries="_donationSeries" XAxisLabels="_months" Width="100%" Height="260px" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Inventory units by blood group</MudText>
+                <MudChart ChartType="ChartType.Bar" ChartSeries="_inventorySeries" XAxisLabels="_groups" Width="100%" Height="260px" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Requests by status</MudText>
+                <MudChart ChartType="ChartType.Donut" InputData="_statusData" InputLabels="_statusLabels" Width="240px" Height="240px" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Registered donors by blood group</MudText>
+                <MudChart ChartType="ChartType.Pie" InputData="_donorData" InputLabels="_donorLabels" Width="240px" Height="240px" />
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private ReportSummaryDto? _r;
+    private List<ChartSeries> _donationSeries = [];
+    private List<ChartSeries> _inventorySeries = [];
+    private string[] _months = [], _groups = [], _statusLabels = [], _donorLabels = [];
+    private double[] _statusData = [], _donorData = [];
+
+    protected override async Task LoadAsync()
+    {
+        _r = await Reports.GetSummaryAsync();
+        _months = _r.DonationsByMonth.Select(x => x.Label).ToArray();
+        _donationSeries = [new ChartSeries { Name = "Donations", Data = _r.DonationsByMonth.Select(x => (double)x.Count).ToArray() }];
+        _groups = _r.InventoryByGroup.Select(x => x.Label).ToArray();
+        _inventorySeries = [new ChartSeries { Name = "Units", Data = _r.InventoryByGroup.Select(x => (double)x.Count).ToArray() }];
+        var statuses = _r.RequestsByStatus.Where(x => x.Count > 0).ToList();
+        _statusLabels = statuses.Select(x => x.Label).ToArray();
+        _statusData = statuses.Select(x => (double)x.Count).ToArray();
+        var donors = _r.DonorsByGroup.Where(x => x.Count > 0).ToList();
+        _donorLabels = donors.Select(x => x.Label).ToArray();
+        _donorData = donors.Select(x => (double)x.Count).ToArray();
+    }
+
+    private IEnumerable<(string, string, string)> Tiles()
+    {
+        var r = _r!;
+        yield return ("Donors", r.TotalDonors.ToString(), $"{r.EligibleDonors} eligible now");
+        yield return ("Hospitals", r.VerifiedHospitals.ToString(), $"{r.PendingHospitals} pending");
+        yield return ("Active requests", r.ActiveRequests.ToString(), $"{r.FulfilledRequests} fulfilled");
+        yield return ("Fulfilment rate", $"{r.FulfilmentRate:0}%", $"{r.ExpiredRequests} expired");
+        yield return ("Donations", r.TotalDonations.ToString(), $"{r.DonationsLast30Days} in 30 days");
+        yield return ("Upcoming", r.UpcomingAppointments.ToString(), $"appointments · {r.UpcomingCamps} camps");
+    }
+}

@@ -1,0 +1,72 @@
+@page "/camps"
+@inherits AppComponentBase
+
+<PageTitle>Donation camps · BloodLink</PageTitle>
+
+<PageHeader Title="Donation camps" Subtitle="Upcoming blood drives organised by verified hospitals. Forecasts from Open-Meteo." />
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_camps.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No upcoming camps.</MudAlert>
+}
+<MudGrid>
+    @foreach (var c in _camps)
+    {
+        <MudItem xs="12" sm="6" md="3">
+            <MudCard Style="height:100%">
+                <MudCardContent>
+                    <MudText Typo="Typo.h6">@c.Title</MudText>
+                    <MudText Typo="Typo.body2">@c.Venue · @c.CampDate.ToString("ddd d MMM")</MudText>
+                    <MudText Typo="Typo.body2" Class="my-2">
+                        @(c.Forecast is { } f ? $"{f.Icon} {f.Summary}" : "Forecast not available yet")
+                    </MudText>
+                    <MudProgressLinear Color="Color.Primary" Value="@(100.0 * c.Registered / Math.Max(1, c.Capacity))" />
+                    <MudText Typo="Typo.caption">@c.Registered / @c.Capacity registered · by @c.HospitalName</MudText>
+                </MudCardContent>
+                <MudCardActions>
+                    @if (!CurrentUser.Identity!.IsAuthenticated)
+                    {
+                        <MudButton Href="/account/login?returnUrl=%2Fcamps" Variant="Variant.Filled" Color="Color.Primary">Register</MudButton>
+                    }
+                    else if (CurrentUser.IsInRole("Donor"))
+                    {
+                        @if (c.IsRegistered)
+                        {
+                            <MudChip T="string" Color="Color.Success" Size="Size.Small">Registered</MudChip>
+                            <MudButton Variant="Variant.Text" Color="Color.Secondary" Size="Size.Small" OnClick="@(() => CancelAsync(c))">Cancel</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(c.Registered >= c.Capacity)" OnClick="@(() => RegisterAsync(c))">
+                                @(c.Registered >= c.Capacity ? "Full" : "Register")
+                            </MudButton>
+                        }
+                    }
+                </MudCardActions>
+            </MudCard>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    private List<CampDto> _camps = [];
+
+    protected override async Task LoadAsync() =>
+        _camps = await Camps.GetUpcomingAsync(CurrentUser.IsInRole("Donor") ? UserId : null);
+
+    private async Task RegisterAsync(CampDto c)
+    {
+        if (await TryAsync(() => Camps.RegisterAsync(UserId, c.Id), $"You are registered for {c.Title}."))
+            await LoadAsync();
+    }
+
+    private async Task CancelAsync(CampDto c)
+    {
+        if (await TryAsync(() => Camps.CancelRegistrationAsync(UserId, c.Id), "Registration cancelled."))
+            await LoadAsync();
+    }
+}

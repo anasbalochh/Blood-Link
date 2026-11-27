@@ -1,0 +1,46 @@
+@page "/donor/history"
+@attribute [Authorize(Roles = "Donor")]
+@inherits AppComponentBase
+
+<PageTitle>Donation history · BloodLink</PageTitle>
+
+<PageHeader Title="Donation history" Subtitle="@(_me is null ? null : $"{_me.DonationCount} donations · {_me.LivesSaved} lives helped · {_me.Points} points ({_me.Badge})")" />
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No donations recorded yet. Book your first appointment!</MudAlert>
+}
+else
+{
+    <MudTable Items="_items" Hover="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Date</MudTh>
+            <MudTh>Hospital</MudTh>
+            <MudTh>Group</MudTh>
+            <MudTh>Units</MudTh>
+            <MudTh>Notes</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Date">@context.DonatedOn.ToString("dd MMM yyyy")</MudTd>
+            <MudTd DataLabel="Hospital">@context.HospitalName</MudTd>
+            <MudTd DataLabel="Group">@context.BloodGroup.ToDisplay()</MudTd>
+            <MudTd DataLabel="Units">@context.Units</MudTd>
+            <MudTd DataLabel="Notes">@context.Notes</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private DonorMeDto? _me;
+    private List<DonationDto> _items = [];
+
+    protected override async Task LoadAsync()
+    {
+        _me = await Donors.GetMeAsync(UserId);
+        _items = await Appointments.GetDonationHistoryAsync(UserId);
+    }
+}

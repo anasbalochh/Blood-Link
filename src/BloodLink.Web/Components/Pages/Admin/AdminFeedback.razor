@@ -1,0 +1,61 @@
+@page "/admin/feedback"
+@attribute [Authorize(Roles = "Admin")]
+@inherits AppComponentBase
+
+<PageTitle>Feedback approval · BloodLink</PageTitle>
+
+<PageHeader Title="Feedback approval" Subtitle="Approved feedback is shown on the landing page." />
+
+<MudGrid>
+    <MudItem xs="12" md="7">
+        <MudText Typo="Typo.h6" Class="mb-2">Pending (@_pending.Count)</MudText>
+        @if (!Loading && _pending.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success">Nothing to review.</MudAlert>
+        }
+        @foreach (var f in _pending)
+        {
+            <MudPaper Class="pa-3 mb-2">
+                <div class="d-flex align-center gap-2">
+                    <MudText Class="flex-grow-1"><b>@f.UserName</b> · @f.CreatedAt.ToString("dd MMM yyyy")</MudText>
+                    <MudRating ReadOnly="true" SelectedValue="f.Rating" Size="Size.Small" />
+                </div>
+                <MudText Typo="Typo.body2" Class="my-2">@f.Comment</MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => ApproveAsync(f))">Approve</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => DeleteAsync(f))">Delete</MudButton>
+            </MudPaper>
+        }
+    </MudItem>
+    <MudItem xs="12" md="5">
+        <MudText Typo="Typo.h6" Class="mb-2">Published</MudText>
+        @foreach (var f in _approved)
+        {
+            <MudPaper Outlined="true" Class="pa-3 mb-2">
+                <MudRating ReadOnly="true" SelectedValue="f.Rating" Size="Size.Small" />
+                <MudText Typo="Typo.body2">"@f.Comment" - @f.UserName</MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => DeleteAsync(f))">Remove</MudButton>
+            </MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<FeedbackDto> _pending = [];
+    private List<FeedbackDto> _approved = [];
+
+    protected override async Task LoadAsync()
+    {
+        _pending = await FeedbackSvc.GetPendingAsync();
+        _approved = await FeedbackSvc.GetApprovedAsync(50);
+    }
+
+    private async Task ApproveAsync(FeedbackDto f)
+    {
+        if (await TryAsync(() => FeedbackSvc.ApproveAsync(f.Id), "Feedback published.")) await LoadAsync();
+    }
+
+    private async Task DeleteAsync(FeedbackDto f)
+    {
+        if (await TryAsync(() => FeedbackSvc.DeleteAsync(f.Id), "Feedback removed.")) await LoadAsync();
+    }
+}

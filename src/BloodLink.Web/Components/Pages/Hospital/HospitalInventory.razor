@@ -1,0 +1,138 @@
+@page "/hospital/inventory"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+@using BloodLink.Application.Services
+
+<PageTitle>Blood inventory · BloodLink</PageTitle>
+
+<PageHeader Title="Blood inventory">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _adding = !_adding)">Add batch</MudButton>
+</PageHeader>
+
+@if (_data is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid Spacing="2" Class="mb-2">
+        @foreach (var g in _data.Groups)
+        {
+            <MudItem xs="3" sm="3" md="1" Style="flex-basis:12.5%;max-width:12.5%;min-width:90px">
+                <div class="group-tile @(g.IsLow ? "low" : "")">
+                    <div class="g">@g.BloodGroup.ToDisplay()</div>
+                    <div class="u">@g.Units</div>
+                </div>
+            </MudItem>
+        }
+    </MudGrid>
+
+    @if (_data.LowStock.Count > 0 || _data.ExpiringBatches > 0 || _data.ExpiredBatches > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            @if (_data.LowStock.Count > 0)
+            {
+                <span>Low stock: @string.Join(", ", _data.LowStock.Select(g => g.ToDisplay()))</span>
+            }
+            @if (_data.ExpiringBatches > 0)
+            {
+                <span> · @_data.ExpiringBatches batch@(_data.ExpiringBatches == 1 ? "" : "es") expire within @BloodLink.Domain.Entities.BloodInventory.ExpiryWarningDays days</span>
+            }
+            @if (_data.ExpiredBatches > 0)
+            {
+                <span> · @_data.ExpiredBatches expired batch@(_data.ExpiredBatches == 1 ? "" : "es") to discard</span>
+            }
+        </MudAlert>
+    }
+
+    @if (_adding)
+    {
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Add batch</MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="2"><MudTextField @bind-Value="_new.BatchNo" Label="Batch no. (auto if empty)" /></MudItem>
+                <MudItem xs="6" sm="2">
+                    <MudSelect T="BloodGroup" @bind-Value="_new.BloodGroup" Label="Group" ToStringFunc="@(g => g.ToDisplay())">
+                        @foreach (var g in Enum.GetValues<BloodGroup>())
+                        {
+                            <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudSelect T="string" @bind-Value="_new.Component" Label="Component">
+                        @foreach (var c in InventoryService.Components)
+                        {
+                            <MudSelectItem Value="c">@c</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="2"><MudNumericField T="int" @bind-Value="_new.Units" Label="Units" Min="1" Max="100" /></MudItem>
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_new.CollectedOn" Label="Collected" MaxDate="DateTime.Today" DateFormat="dd MMM yyyy" /></MudItem>
+            </MudGrid>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="AddAsync">Save batch</MudButton>
+            <MudText Typo="Typo.caption" Class="ml-3">Expiry is set from the component's shelf life.</MudText>
+        </MudPaper>
+    }
+
+    <MudTable Items="_data.Batches" Hover="true" Elevation="1" Dense="true">
+        <HeaderContent>
+            <MudTh>Batch</MudTh>
+            <MudTh>Group</MudTh>
+            <MudTh>Component</MudTh>
+            <MudTh>Units</MudTh>
+            <MudTh>Collected</MudTh>
+            <MudTh>Expires</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Batch">@context.BatchNo</MudTd>
+            <MudTd DataLabel="Group"><b>@context.BloodGroup.ToDisplay()</b></MudTd>
+            <MudTd DataLabel="Component">@context.Component</MudTd>
+            <MudTd DataLabel="Units">@context.Units</MudTd>
+            <MudTd DataLabel="Collected">@context.CollectedOn.ToString("dd MMM")</MudTd>
+            <MudTd DataLabel="Expires">@context.ExpiresOn.ToString("dd MMM yy")</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Status switch { "Expired" => Color.Error, "Expiring" => Color.Warning, _ => Color.Success })">@context.Status</MudChip>
+            </MudTd>
+            <MudTd>
+                @if (context.Status != "Expired")
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => IssueAsync(context))">Issue 1 unit</MudButton>
+                }
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => DiscardAsync(context))">Discard</MudButton>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private InventoryOverviewDto? _data;
+    private bool _adding;
+    private AddBatchDto _new = new();
+
+    protected override async Task LoadAsync() => _data = await Inventory.GetOverviewAsync(UserId);
+
+    private async Task AddAsync()
+    {
+        if (await TryAsync(() => Inventory.AddBatchAsync(UserId, _new), "Batch added."))
+        {
+            _new = new AddBatchDto();
+            _adding = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task IssueAsync(BatchDto b)
+    {
+        if (await TryAsync(() => Inventory.ConsumeAsync(UserId, b.Id, 1), $"Issued 1 unit from {b.BatchNo}."))
+            await LoadAsync();
+    }
+
+    private async Task DiscardAsync(BatchDto b)
+    {
+        if (await TryAsync(() => Inventory.DiscardAsync(UserId, b.Id), $"{b.BatchNo} discarded."))
+            await LoadAsync();
+    }
+}

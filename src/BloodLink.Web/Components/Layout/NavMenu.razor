@@ -1,0 +1,27 @@
+<MudNavMenu Class="pt-2">
+    <AuthorizeView Roles="Donor">
+        <MudNavLink Href="/donor" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
+        <MudNavLink Href="/donor/requests" Icon="@Icons.Material.Filled.Bloodtype">Matching requests</MudNavLink>
+        <MudNavLink Href="/donor/appointments" Icon="@Icons.Material.Filled.Event">Appointments</MudNavLink>
+        <MudNavLink Href="/camps" Icon="@Icons.Material.Filled.Campaign">Donation camps</MudNavLink>
+        <MudNavLink Href="/donor/history" Icon="@Icons.Material.Filled.History">History</MudNavLink>
+        <MudNavLink Href="/notifications" Icon="@Icons.Material.Filled.Notifications">Notifications</MudNavLink>
+        <MudNavLink Href="/feedback" Icon="@Icons.Material.Filled.RateReview">Feedback</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="Hospital">
+        <MudNavLink Href="/hospital/requests" Icon="@Icons.Material.Filled.Bloodtype">Blood requests</MudNavLink>
+        <MudNavLink Href="/hospital/find-donors" Icon="@Icons.Material.Filled.Map">Find donors</MudNavLink>
+        <MudNavLink Href="/hospital/inventory" Icon="@Icons.Material.Filled.Inventory2">Inventory</MudNavLink>
+        <MudNavLink Href="/hospital/appointments" Icon="@Icons.Material.Filled.Event">Appointments</MudNavLink>
+        <MudNavLink Href="/hospital/camps" Icon="@Icons.Material.Filled.Campaign">Camps</MudNavLink>
+        <MudNavLink Href="/hospital/reports" Icon="@Icons.Material.Filled.BarChart">Reports</MudNavLink>
+        <MudNavLink Href="/notifications" Icon="@Icons.Material.Filled.Notifications">Notifications</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="Admin">
+        <MudNavLink Href="/admin/users" Icon="@Icons.Material.Filled.People">Users</MudNavLink>
+        <MudNavLink Href="/admin/hospitals" Icon="@Icons.Material.Filled.LocalHospital">Pending hospitals</MudNavLink>
+        <MudNavLink Href="/admin/feedback" Icon="@Icons.Material.Filled.RateReview">Feedback</MudNavLink>
+        <MudNavLink Href="/admin/reports" Icon="@Icons.Material.Filled.BarChart">Reports</MudNavLink>
+        <MudNavLink Href="/notifications" Icon="@Icons.Material.Filled.Notifications">Notifications</MudNavLink>
+    </AuthorizeView>
+</MudNavMenu>

@@ -1,0 +1,62 @@
+@page "/notifications"
+@attribute [Authorize]
+@inherits AppComponentBase
+
+<PageTitle>Notifications · BloodLink</PageTitle>
+
+<PageHeader Title="Notifications">
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(!_items.Any(n => !n.IsRead))" OnClick="MarkAllAsync">Mark all as read</MudButton>
+</PageHeader>
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">You have no notifications.</MudAlert>
+}
+@foreach (var n in _items)
+{
+    <MudPaper Class="@($"pa-3 mb-2 d-flex align-center gap-3 {(n.IsRead ? "" : "mud-theme-primary-lighten")}")" Outlined="true"
+              Style="@(n.IsRead ? "" : "border-left:4px solid #C62828")">
+        <MudIcon Icon="@(n.IsRead ? Icons.Material.Outlined.Notifications : Icons.Material.Filled.NotificationsActive)" Color="Color.Primary" />
+        <div class="flex-grow-1">
+            <MudText><b>@n.Title</b></MudText>
+            <MudText Typo="Typo.body2">@n.Message</MudText>
+            <MudText Typo="Typo.caption">@n.CreatedAt.ToString("dd MMM yyyy, HH:mm")</MudText>
+        </div>
+        @if (!string.IsNullOrEmpty(n.Link))
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => OpenAsync(n))">Open</MudButton>
+        }
+        @if (!n.IsRead)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.Done" Size="Size.Small" OnClick="@(() => MarkAsync(n))" />
+        }
+    </MudPaper>
+}
+
+@code {
+    private List<NotificationDto> _items = [];
+
+    protected override async Task LoadAsync() => _items = await Notifications.GetForUserAsync(UserId, 100);
+
+    private async Task MarkAsync(NotificationDto n)
+    {
+        await Notifications.MarkReadAsync(UserId, n.Id);
+        await LoadAsync();
+    }
+
+    private async Task MarkAllAsync()
+    {
+        await Notifications.MarkAllReadAsync(UserId);
+        await LoadAsync();
+    }
+
+    private async Task OpenAsync(NotificationDto n)
+    {
+        await Notifications.MarkReadAsync(UserId, n.Id);
+        Nav.NavigateTo(n.Link!);
+    }
+}

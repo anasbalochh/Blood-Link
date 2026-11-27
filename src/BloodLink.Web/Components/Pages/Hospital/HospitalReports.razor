@@ -1,0 +1,62 @@
+@page "/hospital/reports"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+
+<PageTitle>Reports · BloodLink</PageTitle>
+
+<PageHeader Title="Hospital reports" Subtitle="@_hospital?.Name" />
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid Class="mb-4">
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4"><MudText Class="stat-big">@_requests.Count</MudText><MudText Typo="Typo.body2">Requests posted</MudText></MudPaper></MudItem>
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4"><MudText Class="stat-big">@_requests.Count(r => r.Status == RequestStatus.Fulfilled)</MudText><MudText Typo="Typo.body2">Fulfilled</MudText></MudPaper></MudItem>
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4"><MudText Class="stat-big">@_donations.Count</MudText><MudText Typo="Typo.body2">Donations recorded</MudText></MudPaper></MudItem>
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4"><MudText Class="stat-big">@_donations.Sum(d => d.Units)</MudText><MudText Typo="Typo.body2">Units collected</MudText></MudPaper></MudItem>
+    </MudGrid>
+
+    <MudGrid>
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Requests by status</MudText>
+                <MudChart ChartType="ChartType.Donut" InputData="_statusData" InputLabels="_statusLabels" Width="240px" Height="240px" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Recent donations</MudText>
+                <MudSimpleTable Dense="true">
+                    <thead><tr><th>Date</th><th>Donor</th><th>Group</th><th>Units</th></tr></thead>
+                    <tbody>
+                        @foreach (var d in _donations.Take(10))
+                        {
+                            <tr><td>@d.DonatedOn.ToString("dd MMM yyyy")</td><td>@d.DonorName</td><td>@d.BloodGroup.ToDisplay()</td><td>@d.Units</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private HospitalDto? _hospital;
+    private List<RequestSummaryDto> _requests = [];
+    private List<DonationDto> _donations = [];
+    private double[] _statusData = [];
+    private string[] _statusLabels = [];
+
+    protected override async Task LoadAsync()
+    {
+        _hospital = await Hospitals.GetByUserAsync(UserId);
+        _requests = await Requests.GetForHospitalAsync(UserId);
+        _donations = await Appointments.GetHospitalDonationsAsync(UserId);
+        var groups = _requests.GroupBy(r => r.Status).ToList();
+        _statusLabels = groups.Select(g => g.Key.ToString()).ToArray();
+        _statusData = groups.Select(g => (double)g.Count()).ToArray();
+    }
+}

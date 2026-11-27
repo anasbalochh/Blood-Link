@@ -1,0 +1,125 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = "Admin")]
+@inherits AppComponentBase
+@using BloodLink.Web.Services
+
+<PageTitle>User management · BloodLink</PageTitle>
+
+<PageHeader Title="User management">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="@(() => _adding = !_adding)">Add user</MudButton>
+</PageHeader>
+
+<MudTextField T="string" @bind-Value="_search" Placeholder="Search by name, email or phone..." Adornment="Adornment.Start"
+              AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="300" OnDebounceIntervalElapsed="SearchAsync"
+              Variant="Variant.Outlined" Class="mb-4" />
+
+@if (_adding)
+{
+    <MudPaper Class="pa-4 mb-4">
+        <MudGrid>
+            <MudItem xs="12" sm="3"><MudTextField @bind-Value="_newName" Label="Full name" /></MudItem>
+            <MudItem xs="12" sm="3"><MudTextField @bind-Value="_newEmail" Label="Email" InputType="InputType.Email" /></MudItem>
+            <MudItem xs="12" sm="2"><MudTextField @bind-Value="_newPassword" Label="Password" InputType="InputType.Password" HelperText="min 6 chars, 1 digit, upper+lower" /></MudItem>
+            <MudItem xs="6" sm="2">
+                <MudSelect T="UserRole" @bind-Value="_newRole" Label="Role">
+                    @foreach (var r in Enum.GetValues<UserRole>())
+                    {
+                        <MudSelectItem Value="r">@r</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="2">
+                <MudSelect T="BloodGroup" @bind-Value="_newGroup" Label="Blood group" Disabled="@(_newRole != UserRole.Donor)" ToStringFunc="@(g => g.ToDisplay())">
+                    @foreach (var g in Enum.GetValues<BloodGroup>())
+                    {
+                        <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="AddAsync">Create user</MudButton>
+    </MudPaper>
+}
+
+<MudTable Items="_users" Hover="true" Elevation="1" Loading="Loading">
+    <HeaderContent>
+        <MudTh>Name</MudTh>
+        <MudTh>Email</MudTh>
+        <MudTh>Role</MudTh>
+        <MudTh>Status</MudTh>
+        <MudTh>Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Name">@context.FullName</MudTd>
+        <MudTd DataLabel="Email">@context.Email</MudTd>
+        <MudTd DataLabel="Role">@context.Role</MudTd>
+        <MudTd DataLabel="Status">
+            <MudChip T="string" Size="Size.Small" Color="@(context.IsBlocked ? Color.Error : Color.Success)">@(context.IsBlocked ? "Blocked" : "Active")</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Actions">
+            @if (context.Id != UserId)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(context.IsBlocked ? Color.Success : Color.Warning)"
+                           OnClick="@(() => BlockAsync(context, !context.IsBlocked))">@(context.IsBlocked ? "Unblock" : "Block")</MudButton>
+                <MudMenu Label="Role" Size="Size.Small" Variant="Variant.Text" Dense="true">
+                    @foreach (var role in Enum.GetValues<UserRole>().Where(r => r != context.Role))
+                    {
+                        <MudMenuItem OnClick="@(() => ChangeRoleAsync(context, role))">Make @role</MudMenuItem>
+                    }
+                </MudMenu>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => DeleteAsync(context))">Delete</MudButton>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption">you</MudText>
+            }
+        </MudTd>
+    </RowTemplate>
+</MudTable>
+
+<div class="mt-6">
+    <PendingHospitalsPanel Max="3" />
+</div>
+
+@code {
+    private List<UserRow> _users = [];
+    private string? _search;
+    private bool _adding;
+    private string _newName = "", _newEmail = "", _newPassword = "";
+    private UserRole _newRole = UserRole.Donor;
+    private BloodGroup _newGroup = BloodGroup.O_POS;
+
+    private UserAdminService Admin => Svc<UserAdminService>();
+
+    protected override async Task LoadAsync() => _users = await Admin.ListAsync(_search);
+
+    private Task SearchAsync(string _) => LoadAsync();
+
+    private async Task BlockAsync(UserRow u, bool block)
+    {
+        if (await TryAsync(() => Admin.SetBlockedAsync(u.Id, block, UserId), block ? $"{u.FullName} blocked." : $"{u.FullName} unblocked."))
+            await LoadAsync();
+    }
+
+    private async Task ChangeRoleAsync(UserRow u, UserRole role)
+    {
+        if (await TryAsync(() => Admin.ChangeRoleAsync(u.Id, role, UserId), $"{u.FullName} is now {role}."))
+            await LoadAsync();
+    }
+
+    private async Task DeleteAsync(UserRow u)
+    {
+        if (await TryAsync(() => Admin.DeleteAsync(u.Id, UserId), $"{u.FullName} deleted."))
+            await LoadAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (await TryAsync(() => Admin.CreateAsync(_newName, _newEmail, _newPassword, _newRole, _newGroup), $"{_newName} created."))
+        {
+            _adding = false;
+            _newName = _newEmail = _newPassword = "";
+            await LoadAsync();
+        }
+    }
+}

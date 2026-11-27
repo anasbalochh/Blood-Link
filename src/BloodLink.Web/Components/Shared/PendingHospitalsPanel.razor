@@ -1,0 +1,55 @@
+@inherits AppComponentBase
+
+<MudPaper Class="pa-4">
+    <MudText Typo="Typo.h6" Class="mb-3">Pending hospital verification (@_pending.Count)</MudText>
+    @if (Loading)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (_pending.Count == 0)
+    {
+        <MudText Color="Color.Secondary">No hospitals waiting for verification.</MudText>
+    }
+    @foreach (var h in _pending.Take(Max))
+    {
+        <MudPaper Outlined="true" Class="pa-3 mb-2 d-flex align-center flex-wrap gap-3">
+            <MudIcon Icon="@Icons.Material.Filled.LocalHospital" Color="Color.Primary" />
+            <div class="flex-grow-1">
+                <MudText><b>@h.Name · Licence @h.LicenceNo</b></MudText>
+                <MudText Typo="Typo.body2">Registered @Ago(h.CreatedAt) · @h.Address · @h.Email</MudText>
+            </div>
+            <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" OnClick="@(() => ApproveAsync(h))">Approve</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="@(() => RejectAsync(h))">Reject</MudButton>
+        </MudPaper>
+    }
+    @if (_pending.Count > Max)
+    {
+        <MudButton Href="/admin/hospitals" Variant="Variant.Text" Color="Color.Primary">See all @_pending.Count</MudButton>
+    }
+</MudPaper>
+
+@code {
+    [Parameter] public int Max { get; set; } = 50;
+
+    private List<HospitalDto> _pending = [];
+
+    protected override async Task LoadAsync() => _pending = await Hospitals.GetPendingAsync();
+
+    private async Task ApproveAsync(HospitalDto h)
+    {
+        if (await TryAsync(() => Hospitals.VerifyAsync(h.Id), $"{h.Name} verified."))
+            await LoadAsync();
+    }
+
+    private async Task RejectAsync(HospitalDto h)
+    {
+        if (await TryAsync(() => Hospitals.RejectAsync(h.Id), $"{h.Name} rejected."))
+            await LoadAsync();
+    }
+
+    private static string Ago(DateTime t)
+    {
+        var days = (DateTime.Now.Date - t.Date).Days;
+        return days switch { 0 => "today", 1 => "yesterday", _ => $"{days} days ago" };
+    }
+}

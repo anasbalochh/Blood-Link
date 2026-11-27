@@ -1,0 +1,8 @@
+@page "/admin/hospitals"
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Pending hospitals · BloodLink</PageTitle>
+
+<PageHeader Title="Hospital verification" Subtitle="Check the PMDC licence before approving. Only verified hospitals can post requests and camps." />
+
+<PendingHospitalsPanel />

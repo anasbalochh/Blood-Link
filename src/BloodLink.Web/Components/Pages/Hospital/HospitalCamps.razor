@@ -1,0 +1,109 @@
+@page "/hospital/camps"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+
+<PageTitle>Camps · BloodLink</PageTitle>
+
+<PageHeader Title="Donation camps" Subtitle="Organise a camp; registered donors are notified and the venue is placed with Nominatim." />
+
+<MudGrid>
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">New camp</MudText>
+            <EditForm Model="_model" OnValidSubmit="CreateAsync">
+                <DataAnnotationsValidator />
+                <MudTextField @bind-Value="_model.Title" Label="Title" For="@(() => _model.Title)" />
+                <MudTextField @bind-Value="_model.Venue" Label="Venue / address" For="@(() => _model.Venue)" />
+                <MudDatePicker @bind-Date="_model.CampDate" Label="Date" MinDate="DateTime.Today" DateFormat="ddd dd MMM yyyy" />
+                <MudNumericField T="int" @bind-Value="_model.Capacity" Label="Capacity" Min="1" Max="5000" />
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" FullWidth="true" Disabled="_busy">Create camp</MudButton>
+            </EditForm>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="8">
+        @if (Loading)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else if (_camps.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">No camps yet.</MudAlert>
+        }
+        @foreach (var c in _camps)
+        {
+            <MudPaper Class="pa-4 mb-3">
+                <div class="d-flex align-center gap-3">
+                    <div class="flex-grow-1">
+                        <MudText Typo="Typo.h6">@c.Title</MudText>
+                        <MudText Typo="Typo.body2">@c.Venue · @c.CampDate.ToString("ddd dd MMM yyyy") · @c.Registered / @c.Capacity registered</MudText>
+                    </div>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => ToggleAsync(c.Id))">@(_open == c.Id ? "Hide" : "Registrations")</MudButton>
+                </div>
+                @if (_open == c.Id)
+                {
+                    <MudSimpleTable Dense="true" Class="mt-3">
+                        <thead><tr><th>Donor</th><th>Group</th><th>Registered</th><th>Attendance</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in _regs)
+                            {
+                                <tr>
+                                    <td>@r.DonorName</td>
+                                    <td>@r.BloodGroup.ToDisplay()</td>
+                                    <td>@r.RegisteredAt.ToString("dd MMM")</td>
+                                    <td>
+                                        @if (r.Attended)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Success">Attended</MudChip>
+                                        }
+                                        else
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => AttendAsync(r.Id))">Mark attended</MudButton>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            @if (_regs.Count == 0)
+                            {
+                                <tr><td colspan="4">No registrations yet.</td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private CreateCampDto _model = new();
+    private List<CampDto> _camps = [];
+    private List<CampRegistrationDto> _regs = [];
+    private int? _open;
+    private bool _busy;
+
+    protected override async Task LoadAsync() => _camps = await Camps.GetForHospitalAsync(UserId);
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        if (await TryAsync(() => Camps.CreateAsync(UserId, _model), "Camp created and donors notified."))
+        {
+            _model = new CreateCampDto();
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task ToggleAsync(int campId)
+    {
+        if (_open == campId) { _open = null; return; }
+        _regs = await Camps.GetRegistrationsAsync(UserId, campId);
+        _open = campId;
+    }
+
+    private async Task AttendAsync(int regId)
+    {
+        if (await TryAsync(() => Camps.MarkAttendedAsync(UserId, regId)) && _open is { } id)
+            _regs = await Camps.GetRegistrationsAsync(UserId, id);
+    }
+}

@@ -1,0 +1,58 @@
+@page "/donor/appointments"
+@attribute [Authorize(Roles = "Donor")]
+@inherits AppComponentBase
+
+<PageTitle>Appointments · BloodLink</PageTitle>
+
+<PageHeader Title="Appointments" Subtitle="You can reschedule or cancel up to 2 hours before your slot.">
+    <MudButton Href="/donor/appointments/book" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add">Book appointment</MudButton>
+</PageHeader>
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">You have no appointments yet.</MudAlert>
+}
+else
+{
+    <MudTable Items="_items" Hover="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>When</MudTh>
+            <MudTh>Where</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="When">@context.SlotStart.ToString("ddd dd MMM yyyy, HH:mm")</MudTd>
+            <MudTd DataLabel="Where">@context.HospitalName blood bank</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@BloodLinkTheme.StatusColor(context.Status)">@context.Status</MudChip></MudTd>
+            <MudTd DataLabel="Actions">
+                @if (context.CanModify)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                               Href="@($"/donor/appointments/book?hospitalId={context.HospitalId}&reschedule={context.Id}")">Reschedule</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => CancelAsync(context))">Cancel</MudButton>
+                }
+                else if (context.Status is AppointmentStatus.Booked or AppointmentStatus.Rescheduled)
+                {
+                    <MudText Typo="Typo.caption">Less than 2 hours to go - changes closed</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private List<AppointmentDto> _items = [];
+
+    protected override async Task LoadAsync() => _items = await Appointments.GetForDonorAsync(UserId);
+
+    private async Task CancelAsync(AppointmentDto a)
+    {
+        if (await TryAsync(() => Appointments.CancelAsync(UserId, a.Id), "Appointment cancelled."))
+            await LoadAsync();
+    }
+}

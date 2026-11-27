@@ -1,0 +1,110 @@
+@page "/"
+@inherits AppComponentBase
+
+<PageTitle>BloodLink · Every drop can save a life</PageTitle>
+
+<div class="hero mb-6">
+    <h1>Every drop can save a life.</h1>
+    <MudText Typo="Typo.h6" Style="font-weight:300" Class="mb-6">
+        Find compatible donors near you in minutes. Join thousands of donors across Pakistan.
+    </MudText>
+    <AuthorizeView>
+        <NotAuthorized>
+            <MudButton Href="/account/register" Variant="Variant.Filled" Color="Color.Default" Size="Size.Large" Class="mr-3">Join as donor</MudButton>
+            <MudButton Href="/account/register?as=hospital" Variant="Variant.Outlined" Style="color:#fff;border-color:#fff" Size="Size.Large">Register hospital</MudButton>
+        </NotAuthorized>
+        <Authorized>
+            <MudButton Href="@HomeLink(context.User)" Variant="Variant.Filled" Color="Color.Default" Size="Size.Large">Go to my dashboard</MudButton>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+<MudGrid>
+    <MudItem xs="12" md="7">
+        <MudPaper Class="pa-4" id="urgent">
+            <MudText Typo="Typo.h6" Class="mb-3">Urgent requests</MudText>
+            @if (Loading)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else if (_urgent.Count == 0)
+            {
+                <MudText Color="Color.Secondary">No urgent requests right now.</MudText>
+            }
+            @foreach (var r in _urgent)
+            {
+                <MudPaper Outlined="true" Class="pa-3 mb-2 d-flex align-center gap-3">
+                    <div class="blood-badge" style="width:44px;height:44px;font-size:1rem">@r.BloodGroup.ToDisplay()</div>
+                    <div class="flex-grow-1">
+                        <MudText><b>@r.BloodGroup.ToDisplay() · @r.UnitsRemaining unit@(r.UnitsRemaining == 1 ? "" : "s")</b></MudText>
+                        <MudText Typo="Typo.body2">@r.HospitalName · needed by @BloodLinkTheme.When(r.RequiredBy)</MudText>
+                    </div>
+                    <MudChip T="string" Size="Size.Small" Color="@BloodLinkTheme.UrgencyColor(r.Urgency)">@r.Urgency</MudChip>
+                </MudPaper>
+            }
+            <MudButton Href="/donor/requests" Variant="Variant.Text" Color="Color.Primary" Class="mt-2">I can help</MudButton>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="5">
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6" Class="mb-3">Donation camps</MudText>
+            @if (_nextCamp is { } c)
+            {
+                <MudText><b>Next camp: @c.Title, @c.CampDate.ToString("dd MMM")</b></MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">@c.Venue · @c.Registered / @c.Capacity registered</MudText>
+                <MudProgressLinear Color="Color.Primary" Value="@(100.0 * c.Registered / Math.Max(1, c.Capacity))" Class="mb-2" />
+                <MudText Typo="Typo.body2">
+                    @(c.Forecast is { } f ? $"{f.Icon} Forecast {f.Summary}" : "Forecast not available yet")
+                </MudText>
+            }
+            else if (!Loading)
+            {
+                <MudText Color="Color.Secondary">No upcoming camps.</MudText>
+            }
+            @foreach (var other in _camps.Skip(1).Take(3))
+            {
+                <MudDivider Class="my-2" />
+                <MudText Typo="Typo.body2"><b>@other.Title</b> · @other.CampDate.ToString("ddd dd MMM") · @other.Registered / @other.Capacity</MudText>
+            }
+            <MudButton Href="/camps" Variant="Variant.Text" Color="Color.Primary" Class="mt-2">See all camps</MudButton>
+        </MudPaper>
+
+        @if (_feedback.Count > 0)
+        {
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">What donors say</MudText>
+                @foreach (var f in _feedback)
+                {
+                    <MudRating ReadOnly="true" SelectedValue="f.Rating" Size="Size.Small" />
+                    <MudText Typo="Typo.body2" Class="mb-1">"@f.Comment"</MudText>
+                    <MudText Typo="Typo.caption" Class="mb-3 d-block">- @f.UserName</MudText>
+                }
+            </MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<RequestSummaryDto> _urgent = [];
+    private List<CampDto> _camps = [];
+    private List<FeedbackDto> _feedback = [];
+    private CampDto? _nextCamp => _camps.FirstOrDefault();
+
+    protected override async Task LoadAsync()
+    {
+        _urgent = await Requests.GetOpenAsync(urgentOnly: true, take: 5);
+        if (_urgent.Count == 0) _urgent = await Requests.GetOpenAsync(take: 5);
+        _camps = await Camps.GetUpcomingAsync(includeForecast: false, take: 4);
+        if (_camps.Count > 0)
+        {
+            var c = _camps[0];
+            var f = await Svc<IWeatherClient>().GetForecastAsync(c.Latitude, c.Longitude, DateOnly.FromDateTime(c.CampDate));
+            _camps[0] = c with { Forecast = f };
+        }
+        _feedback = await FeedbackSvc.GetApprovedAsync(3);
+    }
+
+    private static string HomeLink(ClaimsPrincipal u) =>
+        u.IsInRole("Admin") ? "/admin/users" : u.IsInRole("Hospital") ? "/hospital/requests" : "/donor";
+}

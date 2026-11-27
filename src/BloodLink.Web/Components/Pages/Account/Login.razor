@@ -1,0 +1,33 @@
+@page "/account/login"
+@layout AccountLayout
+
+<PageTitle>Log in · BloodLink</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-2"><b>Log in</b></MudText>
+<MudText Typo="Typo.body2" Class="mb-4">Welcome back. Every drop can save a life.</MudText>
+
+@if (!string.IsNullOrEmpty(Error))
+{
+    <div class="error">@Error</div>
+}
+
+<form method="post" action="/account/signin">
+    <AntiforgeryToken />
+    <input type="hidden" name="ReturnUrl" value="@ReturnUrl" />
+    <label for="email">Email</label>
+    <input id="email" name="Email" type="email" required autofocus autocomplete="username" />
+    <label for="password">Password</label>
+    <input id="password" name="Password" type="password" required autocomplete="current-password" />
+    <label style="display:flex;align-items:center;gap:8px">
+        <input type="checkbox" name="RememberMe" value="true" style="width:auto" /> Remember me
+    </label>
+    <button type="submit" class="btn">Log in</button>
+</form>
+
+<p style="margin-top:16px">No account yet? <a href="/account/register">Join as donor</a> or <a href="/account/register?as=hospital">register a hospital</a>.</p>
+<p class="seed">Demo accounts are listed in the README (admin, hospital and donors).</p>
+
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+}

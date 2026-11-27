@@ -1,0 +1,133 @@
+@page "/hospital/find-donors"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+
+<PageTitle>Find donors · BloodLink</PageTitle>
+
+<PageHeader Title="Find donors" Subtitle="Donors near your hospital on OpenStreetMap. Names are shown as initials until a donor accepts." />
+
+<MudGrid>
+    <MudItem xs="12" md="3">
+        <MudPaper Class="pa-4">
+            <MudSelect T="BloodGroup" Label="Blood groups" MultiSelection="true" @bind-SelectedValues="_groups"
+                       ToStringFunc="@(g => g.ToDisplay())" Variant="Variant.Outlined">
+                @foreach (var g in Enum.GetValues<BloodGroup>())
+                {
+                    <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>
+                }
+            </MudSelect>
+            <MudText Typo="Typo.body2" Class="mt-4">Radius: @_radius km</MudText>
+            <MudSlider T="int" @bind-Value="_radius" Min="1" Max="50" Step="1" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_availableOnly" Label="Available only" Color="Color.Primary" />
+            @if (_activeRequests.Count > 0)
+            {
+                <MudSelect T="int?" Label="For request" @bind-Value="_requestId" Variant="Variant.Outlined" Class="mt-2" Clearable="true">
+                    @foreach (var r in _activeRequests)
+                    {
+                        <MudSelectItem T="int?" Value="r.Id">@r.BloodGroup.ToDisplay() · @r.PatientName</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-4" OnClick="SearchAsync" Disabled="_busy">Search</MudButton>
+            <MudText Typo="Typo.subtitle2" Class="mt-4">@_results.Count donors found</MudText>
+            @foreach (var d in _results.Take(25))
+            {
+                <MudPaper Outlined="true" Class="@($"pa-2 mt-2 d-flex align-center gap-2 {(d.DonorProfileId == _selected?.DonorProfileId ? "mud-border-primary" : "")}")"
+                          Style="cursor:pointer" @onclick="@(() => Select(d.DonorProfileId))">
+                    <MudAvatar Size="Size.Small" Color="Color.Primary">@d.BloodGroup.ToDisplay()</MudAvatar>
+                    <MudText Typo="Typo.body2" Class="flex-grow-1">@d.Initials · @d.BloodGroup.ToDisplay()</MudText>
+                    <MudText Typo="Typo.caption">@d.DistanceKm.ToString("0.0") km</MudText>
+                </MudPaper>
+            }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="9">
+        <MudPaper Class="pa-2" Style="position:relative">
+            @if (_hospital is not null)
+            {
+                <LeafletMap @ref="_map" Latitude="_hospital.Latitude" Longitude="_hospital.Longitude" RadiusKm="_radius"
+                            CenterLabel="@_hospital.Name" Markers="_markers" Height="560px" OnMarkerClick="Select" />
+            }
+            @if (_selected is { } s)
+            {
+                <MudPaper Elevation="4" Class="pa-4" Style="position:absolute;right:24px;top:24px;z-index:500;min-width:240px">
+                    <MudText Typo="Typo.h6">@s.Initials · @s.BloodGroup.ToDisplay() · @s.DistanceKm.ToString("0.0") km</MudText>
+                    <MudText Typo="Typo.body2">@s.DonationCount donations · @(s.IsEligible ? "eligible" : "not eligible yet")</MudText>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" FullWidth="true"
+                               Disabled="@(_requestId is null || !s.IsEligible)" OnClick="SendAsync">Send request</MudButton>
+                    @if (_requestId is null)
+                    {
+                        <MudText Typo="Typo.caption">Choose a request on the left first.</MudText>
+                    }
+                </MudPaper>
+            }
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    [SupplyParameterFromQuery] public int? RequestId { get; set; }
+
+    private HospitalDto? _hospital;
+    private LeafletMap? _map;
+    private IEnumerable<BloodGroup> _groups = [];
+    private int _radius = 10;
+    private bool _availableOnly = true, _busy;
+    private int? _requestId;
+    private List<RequestSummaryDto> _activeRequests = [];
+    private List<DonorMatchDto> _results = [];
+    private List<LeafletMap.MapMarker> _markers = [];
+    private DonorMatchDto? _selected;
+
+    protected override async Task LoadAsync()
+    {
+        _hospital = await Hospitals.GetByUserAsync(UserId);
+        _activeRequests = (await Requests.GetForHospitalAsync(UserId))
+            .Where(r => r.Status is RequestStatus.Open or RequestStatus.PartiallyFilled).ToList();
+        if (RequestId is { } id && _activeRequests.FirstOrDefault(r => r.Id == id) is { } req)
+        {
+            _requestId = id;
+            _radius = req.RadiusKm;
+            _groups = BloodCompatibility.CompatibleDonorGroups(req.BloodGroup).ToList();
+        }
+        else
+        {
+            _groups = [BloodGroup.O_POS, BloodGroup.O_NEG, BloodGroup.A_POS, BloodGroup.B_POS];
+        }
+        await RunSearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        _busy = true;
+        await RunSearchAsync();
+        if (_map is not null) await _map.RefreshAsync();
+        _busy = false;
+    }
+
+    private async Task RunSearchAsync()
+    {
+        if (_hospital is null) return;
+        _selected = null;
+        _results = await Matching.SearchDonorsAsync(new DonorSearchFilter
+        {
+            Latitude = _hospital.Latitude,
+            Longitude = _hospital.Longitude,
+            Groups = _groups.ToList(),
+            RadiusKm = _radius,
+            AvailableOnly = _availableOnly
+        });
+        _markers = _results.Select(d => new LeafletMap.MapMarker(d.DonorProfileId, d.Latitude, d.Longitude,
+            $"{d.Initials} · {d.BloodGroup.ToDisplay()} · {d.DistanceKm:0.0} km", null, d.IsEligible ? "#C62828" : "#9E9E9E")).ToList();
+    }
+
+    private void Select(int donorProfileId) => _selected = _results.FirstOrDefault(r => r.DonorProfileId == donorProfileId);
+
+    private async Task SendAsync()
+    {
+        if (_selected is null || _requestId is null) return;
+        await TryAsync(() => Requests.SendDirectRequestAsync(UserId, _requestId.Value, _selected.DonorProfileId),
+            $"Request sent to {_selected.Initials}. They will be notified by app and email.");
+    }
+}

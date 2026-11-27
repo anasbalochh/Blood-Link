@@ -1,0 +1,14 @@
+@inject NavigationManager Nav
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthState;
+        if (state.User.Identity?.IsAuthenticated == true)
+            Nav.NavigateTo("/account/access-denied", forceLoad: true);
+        else
+            Nav.NavigateTo($"/account/login?returnUrl={Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri).Insert(0, "/"))}", forceLoad: true);
+    }
+}

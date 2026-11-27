@@ -1,0 +1,82 @@
+@page "/account/register"
+@layout AccountLayout
+
+<PageTitle>Register · BloodLink</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4"><b>Create your account</b></MudText>
+
+<div class="tabs">
+    <a href="/account/register" class="@(IsHospital ? "" : "active")">Join as donor</a>
+    <a href="/account/register?as=hospital" class="@(IsHospital ? "active" : "")">Register hospital</a>
+</div>
+
+@if (!string.IsNullOrEmpty(Error))
+{
+    <div class="error">@Error</div>
+}
+
+<form method="post" action="/account/signup">
+    <AntiforgeryToken />
+    <input type="hidden" name="As" value="@(IsHospital ? "hospital" : "donor")" />
+
+    @if (IsHospital)
+    {
+        <label for="hname">Hospital name</label>
+        <input id="hname" name="HospitalName" required maxlength="150" />
+        <label for="lic">Licence number (PMDC)</label>
+        <input id="lic" name="LicenceNo" required maxlength="50" placeholder="PMDC-12345" />
+        <label for="fullname">Contact person</label>
+        <input id="fullname" name="FullName" required maxlength="120" />
+    }
+    else
+    {
+        <label for="fullname">Full name</label>
+        <input id="fullname" name="FullName" required maxlength="120" />
+        <label for="bg">Blood group</label>
+        <select id="bg" name="BloodGroup" required>
+            @foreach (var g in Enum.GetValues<BloodGroup>())
+            {
+                <option value="@g">@g.ToDisplay()</option>
+            }
+        </select>
+    }
+
+    <div class="row2">
+        <div>
+            <label for="email">Email</label>
+            <input id="email" name="Email" type="email" required autocomplete="username" />
+        </div>
+        <div>
+            <label for="phone">Phone</label>
+            <input id="phone" name="Phone" type="tel" placeholder="0300-1234567" />
+        </div>
+    </div>
+
+    <label for="address">@(IsHospital ? "Hospital address" : "Area / address") (located with OpenStreetMap)</label>
+    <input id="address" name="Address" required="@IsHospital" maxlength="250" placeholder="Jail Road, Shadman, Lahore" />
+
+    <div class="row2">
+        <div>
+            <label for="pw">Password</label>
+            <input id="pw" name="Password" type="password" required minlength="6" autocomplete="new-password" />
+        </div>
+        <div>
+            <label for="pw2">Confirm password</label>
+            <input id="pw2" name="ConfirmPassword" type="password" required minlength="6" autocomplete="new-password" />
+        </div>
+    </div>
+
+    <button type="submit" class="btn">@(IsHospital ? "Register hospital" : "Join as donor")</button>
+</form>
+
+@if (IsHospital)
+{
+    <p class="seed">Hospitals can post requests after an admin verifies the licence.</p>
+}
+<p style="margin-top:16px">Already registered? <a href="/account/login">Log in</a></p>
+
+@code {
+    [SupplyParameterFromQuery] public string? As { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private bool IsHospital => As == "hospital";
+}

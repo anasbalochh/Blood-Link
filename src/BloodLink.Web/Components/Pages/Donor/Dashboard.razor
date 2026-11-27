@@ -1,0 +1,139 @@
+@page "/donor"
+@attribute [Authorize(Roles = "Donor")]
+@inherits AppComponentBase
+
+<PageTitle>Dashboard · BloodLink</PageTitle>
+
+@if (_me is null)
+{
+    @if (Loading)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Warning">No donor profile found for this account.</MudAlert>
+    }
+}
+else
+{
+    <PageHeader Title="@($"Welcome back, {_me.FullName.Split(' ')[0]}")">
+        <MudSwitch T="bool" Value="_me.IsAvailable" ValueChanged="ToggleAvailabilityAsync" Color="Color.Success"
+                   Label="@(_me.IsAvailable ? "Available to donate" : "Not available")" />
+    </PageHeader>
+
+    <MudGrid>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4 d-flex align-center gap-4" Style="height:100%">
+                <div class="blood-badge">@_me.BloodGroup.ToDisplay()</div>
+                <MudText Typo="Typo.subtitle1">Blood group</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big" Color="@(_me.IsEligible ? Color.Success : Color.Warning)">@(_me.IsEligible ? "Eligible" : "Resting")</MudText>
+                <MudText Typo="Typo.body2">
+                    Next donation: @(_me.IsEligible ? "now" : $"in {_me.DaysUntilEligible} days ({DateTime.Now.Date.AddDays(_me.DaysUntilEligible):dd MMM})")
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_me.DonationCount</MudText>
+                <MudText Typo="Typo.body2">Donations · @_me.LivesSaved lives</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_me.Points</MudText>
+                <MudText Typo="Typo.body2">Points · @_me.Badge badge</MudText>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4">
+                <div class="d-flex align-center mb-3">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">Matching requests near you</MudText>
+                    <MudButton Href="/donor/requests" Variant="Variant.Text" Color="Color.Primary">See all</MudButton>
+                </div>
+                @if (!_me.IsEligible)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">You can respond to requests again in @_me.DaysUntilEligible days (90-day gap between donations).</MudAlert>
+                }
+                else if (!_me.IsAvailable)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Switch on "Available to donate" to see matching requests.</MudAlert>
+                }
+                else if (_matches.Count == 0)
+                {
+                    <MudText Color="Color.Secondary">No compatible requests within range right now. We will notify you.</MudText>
+                }
+                @foreach (var r in _matches.Take(3))
+                {
+                    <RequestCard Request="r" Busy="_busy" OnAccept="AcceptAsync" OnDecline="DeclineAsync" />
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Next appointment</MudText>
+                @if (_next is { } a)
+                {
+                    <MudText><b>@a.SlotStart.ToString("ddd dd MMM, HH:mm")</b> at @a.HospitalName blood bank</MudText>
+                    <MudText Typo="Typo.body2" Class="mt-1">
+                        @(_forecast is { } f ? $"{f.Icon} Forecast {f.Summary} (Open-Meteo)" : "Forecast not available yet")
+                    </MudText>
+                    <MudButton Href="/donor/appointments" Variant="Variant.Text" Color="Color.Primary" Class="mt-2">Manage</MudButton>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2">No upcoming appointment.</MudText>
+                    <MudButton Href="/donor/appointments/book" Variant="Variant.Filled" Color="Color.Primary" Disabled="!_me.IsEligible">Book a slot</MudButton>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private DonorMeDto? _me;
+    private List<RequestSummaryDto> _matches = [];
+    private AppointmentDto? _next;
+    private WeatherForecast? _forecast;
+    private bool _busy;
+
+    protected override async Task LoadAsync()
+    {
+        _me = await Donors.GetMeAsync(UserId);
+        if (_me is null) return;
+        _matches = await Matching.FindRequestsForDonorAsync(UserId);
+        _next = (await Appointments.GetForDonorAsync(UserId))
+            .Where(a => a.Status is AppointmentStatus.Booked or AppointmentStatus.Rescheduled && a.SlotStart > DateTime.Now)
+            .MinBy(a => a.SlotStart);
+        if (_next is not null)
+            _forecast = await Appointments.GetForecastAsync(_next.HospitalId, DateOnly.FromDateTime(_next.SlotStart));
+    }
+
+    private async Task ToggleAvailabilityAsync(bool value)
+    {
+        if (await TryAsync(() => Donors.SetAvailabilityAsync(UserId, value), value ? "You are available to donate." : "You are marked unavailable."))
+            await LoadAsync();
+    }
+
+    private async Task AcceptAsync(RequestSummaryDto r)
+    {
+        _busy = true;
+        if (await TryAsync(() => Requests.RespondAsync(UserId, r.Id, true), $"Thank you! {r.HospitalName} has been told you are coming."))
+            Nav.NavigateTo($"/donor/appointments/book?hospitalId={r.HospitalId}&requestId={r.Id}");
+        _busy = false;
+    }
+
+    private async Task DeclineAsync(RequestSummaryDto r)
+    {
+        _busy = true;
+        if (await TryAsync(() => Requests.RespondAsync(UserId, r.Id, false), "Request declined."))
+            _matches.Remove(r);
+        _busy = false;
+    }
+}

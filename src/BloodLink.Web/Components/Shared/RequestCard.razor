@@ -1,0 +1,28 @@
+<MudPaper Outlined="true" Class="pa-3 mb-2 d-flex align-center flex-wrap gap-3">
+    <div class="blood-badge" style="width:48px;height:48px;font-size:1.1rem">@Request.BloodGroup.ToDisplay()</div>
+    <div class="flex-grow-1">
+        <MudText Typo="Typo.subtitle1"><b>@Request.HospitalName</b></MudText>
+        <MudText Typo="Typo.body2">
+            @Request.BloodGroup.ToDisplay() · @Request.UnitsRemaining unit@(Request.UnitsRemaining == 1 ? "" : "s")
+            @if (Request.DistanceKm is { } d)
+            {
+                <span> · @d.ToString("0.0") km</span>
+            }
+            · needed by @BloodLinkTheme.When(Request.RequiredBy)
+        </MudText>
+    </div>
+    <MudChip T="string" Color="@BloodLinkTheme.UrgencyColor(Request.Urgency)" Size="Size.Small" Variant="Variant.Filled">@Request.Urgency</MudChip>
+    @if (ShowActions)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="Busy" OnClick="@(() => OnAccept.InvokeAsync(Request))">Accept</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small" Disabled="Busy" OnClick="@(() => OnDecline.InvokeAsync(Request))">Decline</MudButton>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public RequestSummaryDto Request { get; set; } = default!;
+    [Parameter] public bool ShowActions { get; set; } = true;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<RequestSummaryDto> OnAccept { get; set; }
+    [Parameter] public EventCallback<RequestSummaryDto> OnDecline { get; set; }
+}

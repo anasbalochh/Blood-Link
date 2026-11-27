@@ -1,0 +1,60 @@
+@page "/donor/requests"
+@attribute [Authorize(Roles = "Donor")]
+@inherits AppComponentBase
+
+<PageTitle>Matching requests · BloodLink</PageTitle>
+
+<PageHeader Title="Matching requests"
+            Subtitle="Requests you can donate to (compatible blood group, within the hospital's search radius, and you are eligible)." />
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_me is { IsEligible: false })
+{
+    <MudAlert Severity="Severity.Info">You donated recently. You can respond to requests again in @_me.DaysUntilEligible days.</MudAlert>
+}
+else if (_me is { IsAvailable: false })
+{
+    <MudAlert Severity="Severity.Info">You are marked as not available. Turn availability on from your dashboard to see requests.</MudAlert>
+}
+else if (_matches.Count == 0)
+{
+    <MudAlert Severity="Severity.Success">No open requests need your blood group nearby right now. We will notify you when one does.</MudAlert>
+}
+else
+{
+    @foreach (var r in _matches)
+    {
+        <RequestCard Request="r" Busy="_busy" OnAccept="AcceptAsync" OnDecline="DeclineAsync" />
+    }
+}
+
+@code {
+    private DonorMeDto? _me;
+    private List<RequestSummaryDto> _matches = [];
+    private bool _busy;
+
+    protected override async Task LoadAsync()
+    {
+        _me = await Donors.GetMeAsync(UserId);
+        _matches = await Matching.FindRequestsForDonorAsync(UserId);
+    }
+
+    private async Task AcceptAsync(RequestSummaryDto r)
+    {
+        _busy = true;
+        if (await TryAsync(() => Requests.RespondAsync(UserId, r.Id, true), $"Accepted. Now pick a slot at {r.HospitalName}."))
+            Nav.NavigateTo($"/donor/appointments/book?hospitalId={r.HospitalId}&requestId={r.Id}");
+        _busy = false;
+    }
+
+    private async Task DeclineAsync(RequestSummaryDto r)
+    {
+        _busy = true;
+        if (await TryAsync(() => Requests.RespondAsync(UserId, r.Id, false), "Request declined."))
+            _matches.Remove(r);
+        _busy = false;
+    }
+}

@@ -1,0 +1,145 @@
+@page "/donor/appointments/book"
+@attribute [Authorize(Roles = "Donor")]
+@inherits AppComponentBase
+
+<PageTitle>Book appointment · BloodLink</PageTitle>
+
+<PageHeader Title="@(RescheduleId is null ? "Book a donation appointment" : "Reschedule appointment")" />
+
+@if (Loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    @if (_me is { IsEligible: false })
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">You can book a slot from @DateTime.Now.Date.AddDays(_me.DaysUntilEligible).ToString("dd MMM yyyy") (90-day gap).</MudAlert>
+    }
+    <MudGrid>
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <MudGrid>
+                    <MudItem xs="12" sm="7">
+                        <MudSelect T="int" Label="Hospital blood bank" Value="_hospitalId" ValueChanged="HospitalChangedAsync" Disabled="RescheduleId is not null">
+                            @foreach (var h in _hospitals)
+                            {
+                                <MudSelectItem Value="h.Id">@h.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="5">
+                        <MudDatePicker Label="Date" Date="_date" DateChanged="DateChangedAsync" MinDate="DateTime.Today" DateFormat="ddd dd MMM yyyy" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudText Typo="Typo.subtitle1" Class="mt-4">@SelectedHospital?.Name blood bank · @_date?.ToString("dddd d MMMM yyyy")</MudText>
+                <MudPaper Outlined="true" Class="pa-3 my-3 d-flex align-center gap-3">
+                    @if (_forecast is { } f)
+                    {
+                        <MudText Typo="Typo.h4">@f.Icon</MudText>
+                        <div>
+                            <MudText><b>Max @Math.Round(f.MaxTempC)°C · @f.Description</b></MudText>
+                            <MudText Typo="Typo.caption">Forecast from Open-Meteo</MudText>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2">Forecast not available for this date yet (Open-Meteo covers the next 15 days).</MudText>
+                    }
+                </MudPaper>
+
+                <MudText Typo="Typo.subtitle1" Class="mb-2">Free slots</MudText>
+                <div class="slot-grid">
+                    @foreach (var s in _slots)
+                    {
+                        var selected = _selected == s.Start;
+                        <MudButton Variant="@(selected ? Variant.Filled : Variant.Outlined)" Color="@(s.IsFree ? Color.Primary : Color.Default)"
+                                   Disabled="!s.IsFree" OnClick="@(() => _selected = s.Start)">
+                            @s.Start.ToString("HH:mm")@(s.IsFree ? "" : " full")
+                        </MudButton>
+                    }
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Pre-donation checklist</MudText>
+                <MudCheckBox T="bool" @bind-Value="_slept" Label="Slept at least 6 hours" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="_ate" Label="Had a meal in the last 4 hours" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="_healthy" Label="No fever or antibiotics this week" Color="Color.Primary" />
+                @if (RequestId is not null)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">This booking is linked to the blood request you accepted.</MudAlert>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-4" Size="Size.Large"
+                           Disabled="@(!CanConfirm || _busy)" OnClick="ConfirmAsync">
+                    @(_selected is { } t ? $"Confirm {t:HH:mm} {(RescheduleId is null ? "booking" : "reschedule")}" : "Pick a free slot")
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [SupplyParameterFromQuery] public int? HospitalId { get; set; }
+    [SupplyParameterFromQuery] public int? RequestId { get; set; }
+    [SupplyParameterFromQuery(Name = "reschedule")] public int? RescheduleId { get; set; }
+
+    private DonorMeDto? _me;
+    private List<HospitalDto> _hospitals = [];
+    private int _hospitalId;
+    private DateTime? _date = DateTime.Today;
+    private List<SlotDto> _slots = [];
+    private DateTime? _selected;
+    private WeatherForecast? _forecast;
+    private bool _slept, _ate, _healthy, _busy;
+
+    private HospitalDto? SelectedHospital => _hospitals.FirstOrDefault(h => h.Id == _hospitalId);
+    private bool CanConfirm => _selected is not null && _slept && _ate && _healthy && _me is { IsEligible: true } && _hospitalId > 0;
+
+    protected override async Task LoadAsync()
+    {
+        _me = await Donors.GetMeAsync(UserId);
+        _hospitals = await Hospitals.GetVerifiedAsync();
+        _hospitalId = HospitalId is { } id && _hospitals.Any(h => h.Id == id) ? id : _hospitals.FirstOrDefault()?.Id ?? 0;
+        // After the cut-off for today, start on tomorrow.
+        if (DateTime.Now.Hour >= 15) _date = DateTime.Today.AddDays(1);
+        await RefreshAsync();
+    }
+
+    private async Task HospitalChangedAsync(int id)
+    {
+        _hospitalId = id;
+        await RefreshAsync();
+    }
+
+    private async Task DateChangedAsync(DateTime? d)
+    {
+        _date = d;
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _selected = null;
+        if (_hospitalId == 0 || _date is null) { _slots = []; return; }
+        var day = DateOnly.FromDateTime(_date.Value);
+        _slots = await Appointments.GetSlotsAsync(_hospitalId, day);
+        _forecast = await Appointments.GetForecastAsync(_hospitalId, day);
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_selected is null) return;
+        _busy = true;
+        var ok = RescheduleId is { } rid
+            ? await TryAsync(() => Appointments.RescheduleAsync(UserId, rid, _selected.Value), "Appointment rescheduled.")
+            : await TryAsync(() => Appointments.BookAsync(UserId, new BookAppointmentDto { HospitalId = _hospitalId, SlotStart = _selected.Value, BloodRequestId = RequestId }),
+                $"Booked {_selected:ddd dd MMM, HH:mm}. A confirmation has been sent.");
+        _busy = false;
+        if (ok) Nav.NavigateTo("/donor/appointments");
+        else await RefreshAsync();
+    }
+}
