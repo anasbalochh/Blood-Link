@@ -41,7 +41,7 @@ public partial class RuleBasedPlanner : IAgentPlanner
                     blood_groups = low, radius_km = 10, max_donors = 15,
                     reason = "A serious road accident has just been reported near you and trauma blood stock is low."
                 }), ct);
-                log.AppendLine($"Stock below the {TraumaReserveUnits}-unit trauma reserve for {string.Join(" and ", low)}: called {Count(res, "Notified")} donor(s).");
+                log.AppendLine($"Stock below the {TraumaReserveUnits}-unit trauma reserve for {string.Join(" and ", low)}: called {Count(res, "Notified")} donor(s){Skipped(res)}.");
             }
             else log.AppendLine("Trauma reserve is sufficient; no donor call-out needed.");
 
@@ -77,19 +77,34 @@ public partial class RuleBasedPlanner : IAgentPlanner
                 log.AppendLine($"Demand: about {Num(e, "TotalUnits")} units needed in 7 days. {(gaps.Count == 0 ? "Stock covers every group." : "Gaps: " + string.Join(", ", gaps) + ".")}");
             }
         }
+        // "Call donors IF stock is low": only call for the asked groups that really are short.
+        var conditional = Has(" if ", " when ", "only if", "in case");
         if (wantsStock)
         {
             var s = Parse(await call("inventory_checker", groups.Count > 0 ? JsonSerializer.SerializeToElement(new { blood_groups = groups }) : empty, ct));
             if (s is { } e && e.TryGetProperty("LowGroups", out var lowGroups))
             {
                 var lows = lowGroups.EnumerateArray().Select(x => x.GetString()).ToList();
-                log.AppendLine(lows.Count == 0 ? "Stock: no group is below 5 units city-wide." : $"Stock: low city-wide for {string.Join(", ", lows)}.");
+                var totals = e.TryGetProperty("Totals", out var t) ? t.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt32()) : [];
+                if (groups.Count > 0)
+                    log.AppendLine("Stock: " + string.Join(", ", groups.Select(g => $"{g} {totals.GetValueOrDefault(g)} units")) + " city-wide.");
+                log.AppendLine(lows.Count == 0 ? "No group is below 5 units city-wide." : $"Low city-wide: {string.Join(", ", lows)}.");
+                if (wantsDonors && conditional)
+                {
+                    var shortGroups = groups.Where(g => totals.GetValueOrDefault(g) < TraumaReserveUnits).ToList();
+                    if (shortGroups.Count == 0)
+                    {
+                        log.AppendLine($"No donors called: every asked group has at least the {TraumaReserveUnits}-unit reserve.");
+                        wantsDonors = false;
+                    }
+                    else groups = shortGroups;
+                }
             }
         }
         if (wantsDonors)
         {
             var res = await call("donor_mobiliser", JsonSerializer.SerializeToElement(new { blood_groups = groups, radius_km = 15, max_donors = 15, reason = "A hospital near you needs your blood group." }), ct);
-            log.AppendLine($"Called {Count(res, "Notified")} eligible {string.Join("/", groups)} donor(s).");
+            log.AppendLine($"Called {Count(res, "Notified")} eligible {string.Join("/", groups)} donor(s){Skipped(res)}.");
         }
         if (wantsPlan) log.Append(TopActions(await call("resource_manager", empty, ct)));
         return log.ToString().Trim();
@@ -110,6 +125,8 @@ public partial class RuleBasedPlanner : IAgentPlanner
 
     private static string Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ToString() : "?";
     private static int Count(string json, string name) => Parse(json) is { } e && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+    private static string Skipped(string json) => Count(json, "SkippedRecentlyCalled") is > 0 and var n
+        ? $" ({n} already called in the last {DonorMobiliserAgent.RecallCooldownHours} hours were skipped)" : "";
     private static int Total(string json, string group) =>
         Parse(json) is { } e && e.TryGetProperty("Totals", out var t) && t.TryGetProperty(group, out var v) ? v.GetInt32() : 0;
 

@@ -191,8 +191,10 @@ public class HospitalAlertAgent(IAppDbContext db, INotificationService notifier)
 public class DonorMobiliserAgent(IAppDbContext db, INotificationService notifier, TimeProvider time) : IAgent
 {
     public const int MaxDonors = 25;
+    public const int RecallCooldownHours = 6;
+    public const string CallTitle = "Urgent: your blood group is needed";
     public string Name => "donor_mobiliser";
-    public string Description => "ACTION: notifies eligible, available donors of the given blood groups within radius_km of a point (at most 25 donors), asking them to come and donate.";
+    public string Description => "ACTION: notifies eligible, available donors of the given blood groups within radius_km of a point (at most 25 donors), asking them to come and donate. Donors already called in the last 6 hours are skipped.";
     public bool TakesAction => true;
     public IReadOnlyDictionary<string, object> InputProperties => new Dictionary<string, object>
     {
@@ -216,13 +218,20 @@ public class DonorMobiliserAgent(IAppDbContext db, INotificationService notifier
         var reason = Args.Str(input, "reason") is { Length: > 0 } r ? r[..Math.Min(r.Length, 300)] : "Blood stock is running low after an emergency.";
         var now = time.GetLocalNow().DateTime;
 
-        var donors = (await db.Donors.AsNoTracking().Include(d => d.User).Where(d => groups.Contains(d.BloodGroup) && d.IsAvailable && !d.User!.IsBlocked).ToListAsync(ct))
+        var nearby = (await db.Donors.AsNoTracking().Include(d => d.User).Where(d => groups.Contains(d.BloodGroup) && d.IsAvailable && !d.User!.IsBlocked).ToListAsync(ct))
             .Where(d => d.IsEligible(now))
             .Select(d => (d, Km: Geo.HaversineKm(lat, lng, d.Latitude, d.Longitude)))
-            .Where(x => x.Km <= radius).OrderBy(x => x.Km).Take(max).ToList();
-        await notifier.NotifyManyAsync(donors.Select(x => x.d.UserId), "Urgent: your blood group is needed",
+            .Where(x => x.Km <= radius).OrderBy(x => x.Km).ToList();
+        // Do not call the same donor again and again: skip anyone already called in the last few hours.
+        var since = now.AddHours(-RecallCooldownHours);
+        var ids = nearby.Select(x => x.d.UserId).ToList();
+        var recent = (await db.Notifications.AsNoTracking()
+            .Where(n => ids.Contains(n.UserId) && n.Title == CallTitle && n.CreatedAt >= since)
+            .Select(n => n.UserId).ToListAsync(ct)).ToHashSet();
+        var donors = nearby.Where(x => !recent.Contains(x.d.UserId)).Take(max).ToList();
+        await notifier.NotifyManyAsync(donors.Select(x => x.d.UserId), CallTitle,
             $"{reason} Eligible {string.Join("/", groups.Select(g => g.ToDisplay()))} donors nearby, please book a slot or visit the nearest blood bank today.",
             "/donor/appointments/book", ct: ct);
-        return Args.Out(new { Notified = donors.Count, Groups = groups.Select(g => g.ToDisplay()), RadiusKm = radius, ByGroup = donors.GroupBy(x => x.d.BloodGroup.ToDisplay()).ToDictionary(g => g.Key, g => g.Count()) });
+        return Args.Out(new { Notified = donors.Count, SkippedRecentlyCalled = recent.Count, Groups = groups.Select(g => g.ToDisplay()), RadiusKm = radius, ByGroup = donors.GroupBy(x => x.d.BloodGroup.ToDisplay()).ToDictionary(g => g.Key, g => g.Count()) });
     }
 }

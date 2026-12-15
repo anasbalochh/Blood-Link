@@ -391,6 +391,39 @@ public class AgentTests
     }
 
     [Fact]
+    public async Task Conditional_goal_does_not_call_donors_when_stock_is_enough()
+    {
+        using var t = new TestDb();
+        t.AddDonor("O Neg", BloodGroup.O_NEG, 31.54, 74.33);
+        t.Db.Inventory.Add(new BloodInventory { HospitalId = t.Hospital.Id, BatchNo = "B1", BloodGroup = BloodGroup.O_NEG, Units = 20, ExpiresOn = t.Time.Now.AddDays(20) });
+        t.Db.SaveChanges();
+        var (orchestrator, n) = Create(t);
+
+        var run = await orchestrator.RunAsync(new AgentJob("Check O- stock and call donors if it is low", AgentTriggers.Manual, null));
+
+        Assert.Contains(run.Steps, s => s.AgentName == "inventory_checker");
+        Assert.DoesNotContain(run.Steps, s => s.AgentName == "donor_mobiliser");
+        Assert.Empty(n.Sent);
+        Assert.Contains("No donors called", run.Summary);
+    }
+
+    [Fact]
+    public async Task Donor_called_in_the_last_hours_is_not_called_again()
+    {
+        using var t = new TestDb();
+        var called = t.AddDonor("Called", BloodGroup.O_NEG, 31.54, 74.33);
+        var fresh = t.AddDonor("Fresh", BloodGroup.O_NEG, 31.55, 74.34);
+        t.Db.Notifications.Add(new Notification { UserId = called.UserId, Title = DonorMobiliserAgent.CallTitle, Message = "x", CreatedAt = t.Time.Now.AddHours(-1) });
+        t.Db.SaveChanges();
+        var (orchestrator, n) = Create(t);
+
+        var run = await orchestrator.RunAsync(new AgentJob("Call O- donors", AgentTriggers.Manual, null));
+
+        Assert.Equal([fresh.UserId], n.Sent.Select(s => s.UserId));
+        Assert.Contains("1 already called", run.Summary);
+    }
+
+    [Fact]
     public async Task Failing_agent_call_is_recorded_not_thrown()
     {
         using var t = new TestDb();
