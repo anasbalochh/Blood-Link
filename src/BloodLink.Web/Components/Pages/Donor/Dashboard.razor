@@ -93,6 +93,34 @@ else
                 }
             </MudPaper>
         </MudItem>
+
+        <MudItem xs="12" md="4">
+            <BloodCpCard Group="_me.BloodGroup" />
+        </MudItem>
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">Upcoming blood camps</MudText>
+                    <MudButton Href="/camps" Variant="Variant.Text" Color="Color.Primary">All camps</MudButton>
+                </div>
+                @foreach (var c in _camps)
+                {
+                    <div class="d-flex align-center gap-2 mb-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Campaign" Color="Color.Primary" />
+                        <div class="flex-grow-1">
+                            <MudText Typo="Typo.body2"><b>@c.Title</b> · @c.CampDate.ToString("ddd dd MMM")</MudText>
+                            <MudText Typo="Typo.caption">@c.Venue · @(c.Capacity - c.Registered) seats left</MudText>
+                        </div>
+                        @if (c.IsRegistered) { <MudChip T="string" Size="Size.Small" Color="Color.Success">Registered</MudChip> }
+                    </div>
+                }
+                @if (_camps.Count == 0) { <MudText Color="Color.Secondary">No camps scheduled.</MudText> }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="4"><QuickLink Href="/health-ai" Icon="@Icons.Material.Filled.HealthAndSafety" Title="Check anaemia risk" Text="AI model on your blood count; donors need 12.5 g/dL haemoglobin." /></MudItem>
+        <MudItem xs="12" sm="4"><QuickLink Href="/accidents/report" Icon="@Icons.Material.Filled.CarCrash" Title="Report an accident" Text="Alert hospitals and grow the accident heatmap." /></MudItem>
+        <MudItem xs="12" sm="4"><QuickLink Href="/accidents/heatmap" Icon="@Icons.Material.Filled.Whatshot" Title="Accident heatmap" Text="Hotspots and this week's predicted risk." /></MudItem>
     </MudGrid>
 }
 
@@ -102,6 +130,7 @@ else
     private AppointmentDto? _next;
     private WeatherForecast? _forecast;
     private bool _busy;
+    private List<CampDto> _camps = [];
 
     protected override async Task LoadAsync()
     {
@@ -111,6 +140,7 @@ else
         _next = (await Appointments.GetForDonorAsync(UserId))
             .Where(a => a.Status is AppointmentStatus.Booked or AppointmentStatus.Rescheduled && a.SlotStart > DateTime.Now)
             .MinBy(a => a.SlotStart);
+        _camps = await Camps.GetUpcomingAsync(UserId, includeForecast: false, take: 3);
         if (_next is not null)
             _forecast = await Appointments.GetForecastAsync(_next.HospitalId, DateOnly.FromDateTime(_next.SlotStart));
     }

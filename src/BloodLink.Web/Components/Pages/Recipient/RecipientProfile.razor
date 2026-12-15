@@ -1,0 +1,46 @@
+@page "/recipient/profile"
+@attribute [Authorize(Roles = "Recipient")]
+@inherits AppComponentBase
+
+<PageTitle>My profile · BloodLink</PageTitle>
+
+<PageHeader Title="My profile" />
+
+@if (_dto is not null)
+{
+    <MudPaper Class="pa-4" Style="max-width:640px">
+        <EditForm Model="_dto" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+            <MudSelect T="BloodGroup" @bind-Value="_dto.BloodGroup" Label="Patient blood group" Variant="Variant.Outlined" ToStringFunc="@(g => g.ToDisplay())" Class="mb-3">
+                @foreach (var g in Enum.GetValues<BloodGroup>())
+                {
+                    <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField T="string" @bind-Value="_dto.Phone" Label="Phone" Variant="Variant.Outlined" Class="mb-3" />
+            <MudTextField T="string" @bind-Value="_dto.Address" Label="Address (located with OpenStreetMap)" Variant="Variant.Outlined" Class="mb-3" />
+            <MudTextField T="string" @bind-Value="_dto.MedicalCondition" Label="Condition or reason" Variant="Variant.Outlined" Class="mb-3" />
+            <MudSelect T="int?" @bind-Value="_dto.PreferredHospitalId" Label="Preferred hospital" Variant="Variant.Outlined" Clearable="true" Class="mb-3">
+                @foreach (var h in _hospitals)
+                {
+                    <MudSelectItem T="int?" Value="h.Id">@h.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">Save</MudButton>
+        </EditForm>
+    </MudPaper>
+}
+
+@code {
+    private UpdateRecipientDto? _dto;
+    private List<HospitalDto> _hospitals = [];
+
+    protected override async Task LoadAsync()
+    {
+        _hospitals = await Hospitals.GetVerifiedAsync();
+        if (await Recipients.GetMeAsync(UserId) is { } me)
+            _dto = new UpdateRecipientDto { BloodGroup = me.BloodGroup, Phone = me.Phone, Address = me.Address, MedicalCondition = me.MedicalCondition, PreferredHospitalId = me.PreferredHospitalId };
+    }
+
+    private Task SaveAsync() => TryAsync(() => Recipients.UpdateProfileAsync(UserId, _dto!), "Profile saved.");
+}

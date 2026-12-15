@@ -1,0 +1,29 @@
+@using BloodLink.Application.AI
+@if (Result is { } r)
+{
+    <MudPaper Outlined="true" Class="pa-4">
+        <MudText Typo="Typo.overline">Predicted probability</MudText>
+        <MudText Class="stat-big" Color="@(r.RiskLevel == "High" ? Color.Error : r.RiskLevel == "Moderate" ? Color.Warning : Color.Success)">@r.Probability.ToString("P0")</MudText>
+        <MudProgressLinear Value="@(r.Probability * 100)" Color="@(r.RiskLevel == "High" ? Color.Error : r.RiskLevel == "Moderate" ? Color.Warning : Color.Success)" Size="Size.Large" Class="my-2" />
+        <MudText><b>@r.RiskLevel risk.</b> @r.Advice</MudText>
+        <MudAlert Severity="Severity.Normal" Dense="true" Class="mt-2" Icon="@Icons.Material.Filled.Bloodtype">@r.DonationNote</MudAlert>
+        <MudText Typo="Typo.subtitle2" Class="mt-3">What drove this result</MudText>
+        @foreach (var f in r.Factors)
+        {
+            <div class="d-flex align-center gap-2">
+                <MudText Typo="Typo.body2" Style="width:110px">@f.Feature</MudText>
+                <MudProgressLinear Value="@(Math.Min(100, Math.Abs(f.Contribution) * 25))" Color="@(f.Contribution > 0 ? Color.Error : Color.Success)" Style="flex:1" />
+                <MudText Typo="Typo.caption" Style="width:90px">@(f.Contribution > 0 ? "raises risk" : "lowers risk")</MudText>
+            </div>
+        }
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">Model accuracy on unseen data: @r.Metrics.Accuracy.ToString("P1") (AUC @r.Metrics.Auc.ToString("0.00")).</MudText>
+    </MudPaper>
+}
+else
+{
+    <MudText Color="Color.Secondary">Fill in the values and press predict.</MudText>
+}
+
+@code {
+    [Parameter] public DiseasePredictionDto? Result { get; set; }
+}

@@ -1,0 +1,132 @@
+@page "/admin"
+@attribute [Authorize(Roles = "Admin")]
+@inherits AppComponentBase
+@using BloodLink.Application.Agents
+
+<PageTitle>Admin dashboard · BloodLink</PageTitle>
+
+<PageHeader Title="Admin dashboard" Subtitle="@($"BloodLink at a glance · {DateTime.Now:dd MMM yyyy, HH:mm}")">
+    <MudButton Href="/agents" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.SmartToy">Run AI agents</MudButton>
+</PageHeader>
+
+@if (_r is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid Class="mb-2">
+        @foreach (var (label, value, note, href) in Tiles())
+        {
+            <MudItem xs="6" sm="4" md="2">
+                <a href="@href" style="text-decoration:none;color:inherit">
+                    <MudPaper Class="pa-4" Style="height:100%">
+                        <MudText Class="stat-big">@value</MudText>
+                        <MudText Typo="Typo.body2">@label</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@note</MudText>
+                    </MudPaper>
+                </a>
+            </MudItem>
+        }
+    </MudGrid>
+
+    <MudGrid>
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">Accident heatmap (last 30 days)</MudText>
+                    <MudButton Href="/accidents/heatmap" Variant="Variant.Text" Color="Color.Primary">Open</MudButton>
+                </div>
+                @if (_heat is not null)
+                {
+                    <LeafletMap Height="340px" ShowCenter="false" Zoom="11" Heat="_heat.Points" />
+                    <MudText Typo="Typo.caption">@_heat.Count reports · @_heat.Serious serious · @_heat.Casualties injured</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">AI forecast (next 7 days)</MudText>
+                    <MudButton Href="/ai/forecast" Variant="Variant.Text" Color="Color.Primary">Details</MudButton>
+                </div>
+                @if (_plan is not null)
+                {
+                    <MudText><b>@_plan.Demand.Accidents.ExpectedAccidents.ToString("0.#")</b> accidents expected (@_plan.Demand.Accidents.ExpectedSeriousAccidents.ToString("0.#") serious), <b>@_plan.Demand.TotalUnits.ToString("0")</b> blood units needed.</MudText>
+                    <MudChart ChartType="ChartType.Bar" ChartSeries="_series" XAxisLabels="_labels" Width="100%" Height="200px" />
+                    <MudText Typo="Typo.subtitle2" Class="mt-2">Resource manager says</MudText>
+                    <ActionList Actions="_plan.Actions" Max="4" />
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">Latest AI agent runs</MudText>
+                    <MudButton Href="/agents" Variant="Variant.Text" Color="Color.Primary">Agent console</MudButton>
+                </div>
+                @if (_runs.Count == 0)
+                {
+                    <MudText Color="Color.Secondary">No runs yet. Serious accident reports start one automatically.</MudText>
+                }
+                @foreach (var run in _runs)
+                {
+                    <MudPaper Outlined="true" Class="pa-3 mb-2">
+                        <MudText Typo="Typo.body2"><b>#@run.Id · @run.Trigger</b> · @run.StartedAt.ToString("dd MMM, HH:mm") · @run.Steps.Count agent call(s) · @run.Status</MudText>
+                        <MudText Typo="Typo.caption" Style="white-space:pre-wrap">@run.Summary</MudText>
+                    </MudPaper>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <BloodCpCard />
+        </MudItem>
+
+        <MudItem xs="12">
+            <PendingHospitalsPanel Max="3" />
+        </MudItem>
+
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/admin/users" Icon="@Icons.Material.Filled.People" Title="Users" Text="Donors, recipients, hospitals and admins." /></MudItem>
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/admin/reports" Icon="@Icons.Material.Filled.BarChart" Title="Reports" Text="Donations, requests and inventory charts." /></MudItem>
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/health-ai" Icon="@Icons.Material.Filled.HealthAndSafety" Title="Disease prediction" Text="Custom-trained anaemia and diabetes models." /></MudItem>
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/admin/feedback" Icon="@Icons.Material.Filled.RateReview" Title="Feedback" Text="Approve what shows on the home page." /></MudItem>
+    </MudGrid>
+}
+
+@code {
+    private ReportSummaryDto? _r;
+    private HeatmapDto? _heat;
+    private ResourcePlanDto? _plan;
+    private List<AgentRunDto> _runs = [];
+    private int _recipients, _accidents7;
+    private List<ChartSeries> _series = [];
+    private string[] _labels = [];
+
+    protected override async Task LoadAsync()
+    {
+        _r = await Reports.GetSummaryAsync();
+        _heat = await Accidents.GetHeatmapAsync(30);
+        _accidents7 = (await Accidents.GetRecentAsync(7)).Count;
+        _recipients = await Svc<IAppDbContext>().Recipients.CountAsync();
+        _plan = await Forecasts.GetResourcePlanAsync();
+        _runs = await AgentOrchestrator.GetRunsAsync(3);
+        _labels = _plan.Demand.Groups.Select(g => g.BloodGroup.ToDisplay()).ToArray();
+        _series =
+        [
+            new ChartSeries { Name = "Demand", Data = _plan.Demand.Groups.Select(g => Math.Round(g.TotalUnits, 1)).ToArray() },
+            new ChartSeries { Name = "Stock", Data = _plan.Demand.Groups.Select(g => (double)g.InStock).ToArray() },
+        ];
+    }
+
+    private IEnumerable<(string, string, string, string)> Tiles()
+    {
+        var r = _r!;
+        yield return ("Donors", r.TotalDonors.ToString(), $"{r.EligibleDonors} eligible now", "/admin/users");
+        yield return ("Recipients", _recipients.ToString(), "patients and families", "/admin/users");
+        yield return ("Hospitals", r.VerifiedHospitals.ToString(), $"{r.PendingHospitals} pending", "/admin/hospitals");
+        yield return ("Active requests", r.ActiveRequests.ToString(), $"{r.FulfilmentRate:0}% fulfilment rate", "/admin/reports");
+        yield return ("Donations", r.TotalDonations.ToString(), $"{r.DonationsLast30Days} in 30 days", "/admin/reports");
+        yield return ("Accidents", _accidents7.ToString(), "reported in 7 days", "/accidents/heatmap");
+    }
+}

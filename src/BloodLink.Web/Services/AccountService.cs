@@ -18,6 +18,7 @@ public class RegisterRequest
     public string? Address { get; set; }
     public string? HospitalName { get; set; }
     public string? LicenceNo { get; set; }
+    public string? MedicalCondition { get; set; }
 }
 
 public record LoginRequest(string Email, string Password, bool RememberMe = false);
@@ -33,6 +34,7 @@ public class AccountService(
     SignInManager<AppUser> signIn,
     IDonorService donors,
     IHospitalService hospitals,
+    IRecipientService recipients,
     ILogger<AccountService> log)
 {
     public async Task<AuthResult> RegisterAsync(RegisterRequest r, bool signInAfter = true)
@@ -41,7 +43,7 @@ public class AccountService(
         if (!Validator.TryValidateObject(r, new ValidationContext(r), errors, true))
             return AuthResult.Fail(string.Join(" ", errors.Select(e => e.ErrorMessage)));
         if (r.Role == UserRole.Admin) return AuthResult.Fail("Admin accounts cannot be self-registered.");
-        if (r.Role == UserRole.Donor && r.BloodGroup is null) return AuthResult.Fail("Please choose your blood group.");
+        if ((r.Role is UserRole.Donor or UserRole.Recipient) && r.BloodGroup is null) return AuthResult.Fail("Please choose your blood group.");
         if (r.Role == UserRole.Hospital && (string.IsNullOrWhiteSpace(r.HospitalName) || string.IsNullOrWhiteSpace(r.LicenceNo) || string.IsNullOrWhiteSpace(r.Address)))
             return AuthResult.Fail("Hospital name, licence number and address are required.");
 
@@ -54,6 +56,8 @@ public class AccountService(
         {
             if (r.Role == UserRole.Donor)
                 await donors.CreateProfileAsync(user.Id, r.BloodGroup!.Value, r.Phone, r.Address);
+            else if (r.Role == UserRole.Recipient)
+                await recipients.CreateProfileAsync(user.Id, r.BloodGroup!.Value, r.Phone, r.Address, r.MedicalCondition);
             else
                 await hospitals.RegisterAsync(user.Id, new RegisterHospitalDto { Name = r.HospitalName!, LicenceNo = r.LicenceNo!, Address = r.Address!, Phone = r.Phone });
         }
@@ -82,8 +86,9 @@ public class AccountService(
 
     public static string HomeFor(UserRole role) => role switch
     {
-        UserRole.Admin => "/admin/users",
-        UserRole.Hospital => "/hospital/requests",
+        UserRole.Admin => "/admin",
+        UserRole.Hospital => "/hospital",
+        UserRole.Recipient => "/recipient",
         _ => "/donor"
     };
 }

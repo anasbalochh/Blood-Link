@@ -15,6 +15,9 @@ public class DbSeeder(AppDbContext db, UserManager<AppUser> users, RoleManager<I
     public const string HospitalPassword = "Hospital@123";
     public const string PendingHospitalEmail = "info@alshifa.pk";
     public const string DonorPassword = "Donor@123";
+    public const string SecondHospitalEmail = "info@serviceshosp.pk";
+    public const string RecipientEmail = "sana@mail.com";
+    public const string RecipientPassword = "Recipient@123";
 
     public async Task SeedAsync(CancellationToken ct = default)
     {
@@ -119,10 +122,99 @@ public class DbSeeder(AppDbContext db, UserManager<AppUser> users, RoleManager<I
             new Feedback { UserId = ayesha.UserId, Rating = 5, Comment = "Booking a slot took a minute and the reminder email helped.", IsApproved = true },
             new Feedback { UserId = hina.UserId, Rating = 4, Comment = "Would love to see camps on the map too.", IsApproved = false });
 
+        // Second verified hospital, so the resource manager can suggest transfers between hospitals.
+        var servicesUser = await CreateUserAsync(SecondHospitalEmail, "Services Hospital", UserRole.Hospital, HospitalPassword);
+        var services = new Hospital
+        {
+            UserId = servicesUser.Id, Name = "Services Hospital Lahore", LicenceNo = "PMDC-20417",
+            Address = "Jail Road, Shadman, Lahore", Phone = "042-99203402",
+            Latitude = 31.5432, Longitude = 74.3405, IsVerified = true, CreatedAt = now.AddDays(-45)
+        };
+        db.Hospitals.Add(services);
+        await db.SaveChangesAsync(ct);
+        void ServicesBatch(string no, BloodGroup g, string comp, int units, int collectedDaysAgo, int? expiresInDays = null) =>
+            db.Inventory.Add(new BloodInventory
+            {
+                HospitalId = services.Id, BatchNo = no, BloodGroup = g, Component = comp, Units = units,
+                CollectedOn = now.Date.AddDays(-collectedDaysAgo),
+                ExpiresOn = expiresInDays is { } e ? now.Date.AddDays(e) : now.Date.AddDays(-collectedDaysAgo + BloodInventory.ShelfLifeDays(comp))
+            });
+        ServicesBatch("SH-501", BloodGroup.B_NEG, "Whole blood", 14, 5);
+        ServicesBatch("SH-502", BloodGroup.O_NEG, "Red cells", 3, 7);
+        ServicesBatch("SH-503", BloodGroup.A_NEG, "Whole blood", 12, 4);
+        ServicesBatch("SH-504", BloodGroup.AB_NEG, "Red cells", 8, 6);
+        ServicesBatch("SH-505", BloodGroup.O_POS, "Whole blood", 30, 3);
+        ServicesBatch("SH-506", BloodGroup.A_POS, "Platelets", 3, 3, expiresInDays: 1);
+
+        // Recipient (patient's family member) with one open request filed through City Hospital.
+        var sanaUser = await CreateUserAsync(RecipientEmail, "Sana Malik", UserRole.Recipient, RecipientPassword);
+        var sana = new RecipientProfile
+        {
+            UserId = sanaUser.Id, BloodGroup = BloodGroup.B_POS, Phone = "0305-6789012", Address = "Samanabad, Lahore",
+            Latitude = 31.5368, Longitude = 74.3015, MedicalCondition = "Thalassaemia major, monthly transfusions",
+            PreferredHospitalId = city.Id, CreatedAt = now.AddDays(-20)
+        };
+        db.Recipients.Add(sana);
+        await db.SaveChangesAsync(ct);
+        db.Requests.Add(new BloodRequest
+        {
+            HospitalId = city.Id, PatientName = "Ahmed Malik", BloodGroup = BloodGroup.B_POS, UnitsRequired = 2, Urgency = Urgency.Urgent,
+            RequiredBy = now.Date.AddDays(3).AddHours(9), RadiusKm = 15, Address = city.Address, Latitude = city.Latitude, Longitude = city.Longitude,
+            CreatedAt = now.AddHours(-6), RecipientProfileId = sana.Id
+        });
+
+        SeedAccidents(now, [ayesha.UserId, bilal.UserId, hina.UserId, sanaUser.Id]);
+
         db.Notifications.Add(new Notification { UserId = ayesha.UserId, Title = "Welcome to BloodLink", Message = "You are eligible to donate. Check the matching requests near you.", Link = "/donor/requests" });
 
         await db.SaveChangesAsync(ct);
         log.LogInformation("Seeded BloodLink demo data");
+    }
+
+    /// <summary>About 80 accident reports over the last 90 days around known Lahore hotspots, so the heatmap and the forecast have data.</summary>
+    private void SeedAccidents(DateTime now, string[] reporters)
+    {
+        (string Place, double Lat, double Lng, int Weight)[] spots =
+        [
+            ("Kalma Chowk, Lahore", 31.5040, 74.3310, 16),
+            ("Thokar Niaz Baig, Lahore", 31.4708, 74.2394, 14),
+            ("Shahdara Ring Road, Lahore", 31.6000, 74.3100, 10),
+            ("Ferozepur Road, Ichra, Lahore", 31.5270, 74.3210, 10),
+            ("Data Darbar Chowk, Lahore", 31.5790, 74.3060, 8),
+            ("Charing Cross, Mall Road, Lahore", 31.5546, 74.3266, 7),
+            ("Canal Road, Lahore", 31.5150, 74.3420, 9),
+            ("Bhatta Chowk, Lahore", 31.4850, 74.4030, 6),
+        ];
+        string[] descriptions =
+        [
+            "Motorbike hit by a car while turning.", "Rickshaw and motorbike collision.", "Bus rear-ended a car at the signal.",
+            "Pedestrian hit while crossing.", "Truck lost control and hit two motorbikes.", "Car overturned after hitting the divider.",
+            "Wrong-way motorbike collided with a van.", "Loader rickshaw collided with a qingqi.",
+        ];
+        var rng = new Random(2026);
+        foreach (var (place, lat, lng, weight) in spots)
+        {
+            for (int i = 0; i < weight; i++)
+            {
+                var roll = rng.NextDouble();
+                var severity = roll < 0.55 ? AccidentSeverity.Minor : roll < 0.87 ? AccidentSeverity.Serious : AccidentSeverity.Critical;
+                var occurred = now.Date.AddDays(-rng.Next(0, 90)).AddHours(rng.Next(6, 24)).AddMinutes(rng.Next(0, 60));
+                if (occurred > now) occurred = now.AddHours(-1);
+                db.Accidents.Add(new AccidentReport
+                {
+                    ReporterUserId = reporters[rng.Next(reporters.Length)],
+                    Latitude = lat + (rng.NextDouble() - 0.5) * 0.006,
+                    Longitude = lng + (rng.NextDouble() - 0.5) * 0.006,
+                    Address = place,
+                    Severity = severity,
+                    Casualties = severity switch { AccidentSeverity.Critical => rng.Next(2, 6), AccidentSeverity.Serious => rng.Next(1, 4), _ => rng.Next(0, 2) },
+                    Description = descriptions[rng.Next(descriptions.Length)],
+                    OccurredAt = occurred,
+                    ReportedAt = occurred.AddMinutes(10) > now ? now : occurred.AddMinutes(10),
+                    Status = rng.NextDouble() < 0.6 ? AccidentStatus.Verified : AccidentStatus.Reported
+                });
+            }
+        }
     }
 
     private async Task<AppUser> CreateUserAsync(string email, string name, UserRole role, string password)

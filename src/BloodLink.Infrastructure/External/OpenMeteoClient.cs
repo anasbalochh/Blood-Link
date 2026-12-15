@@ -37,6 +37,8 @@ public class OpenMeteoClient(HttpClient http, IMemoryCache cache, TimeProvider t
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogWarning(ex, "Open-Meteo forecast failed for {Lat},{Lng} on {Date}", lat, lng, date);
+            // Remember the failure briefly so pages that ask for several days do not retry every call.
+            cache.Set(key, (WeatherForecast?)null, TimeSpan.FromMinutes(5));
             return null;
         }
     }

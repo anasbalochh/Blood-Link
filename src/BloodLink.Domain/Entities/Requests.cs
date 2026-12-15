@@ -19,6 +19,10 @@ public class BloodRequest
     public double Longitude { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
+    /// <summary>Set when a recipient (patient or family) filed the request through a hospital.</summary>
+    public int? RecipientProfileId { get; set; }
+    public RecipientProfile? Recipient { get; set; }
+
     public List<RequestResponse> Responses { get; set; } = [];
 
     public bool IsActive => Status is RequestStatus.Open or RequestStatus.PartiallyFilled;

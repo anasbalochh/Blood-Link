@@ -1,0 +1,117 @@
+@page "/health-ai"
+@attribute [Authorize]
+@inherits AppComponentBase
+@using BloodLink.Application.AI
+
+<PageTitle>Disease prediction · BloodLink</PageTitle>
+
+<PageHeader Title="Disease prediction (AI)" Subtitle="Two models trained by BloodLink itself (logistic regression written from scratch) on public medical datasets." />
+
+<MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">This is a screening aid for a student project, not a diagnosis. Always confirm with a doctor and a lab test.</MudAlert>
+
+<MudTabs Elevation="1" Rounded="true" PanelClass="pa-4" @bind-ActivePanelIndex="_tab">
+    <MudTabPanel Text="Anaemia (from a blood count)" Icon="@Icons.Material.Filled.Bloodtype">
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.body2" Class="mb-2">Enter the values from a complete blood count (CBC) report. Anaemia matters for donors: you need at least 12.5 g/dL haemoglobin to donate.</MudText>
+                <MudRadioGroup T="bool" @bind-Value="_anemia.IsFemale">
+                    <MudRadio T="bool" Value="false" Color="Color.Primary">Male</MudRadio>
+                    <MudRadio T="bool" Value="true" Color="Color.Primary">Female</MudRadio>
+                </MudRadioGroup>
+                <MudNumericField T="double" @bind-Value="_anemia.Hemoglobin" Label="Haemoglobin (g/dL)" Step="0.1" Min="3" Max="25" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_anemia.Mch" Label="MCH (pg)" Step="0.1" Min="10" Max="40" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_anemia.Mchc" Label="MCHC (g/dL)" Step="0.1" Min="20" Max="40" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_anemia.Mcv" Label="MCV (fL)" Step="0.1" Min="50" Max="120" Variant="Variant.Outlined" Class="mb-2" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="PredictAnemiaAsync" Disabled="_busy">Predict anaemia</MudButton>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <ResultView Result="_anemiaResult" />
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+    <MudTabPanel Text="Type-2 diabetes" Icon="@Icons.Material.Filled.MonitorHeart">
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.body2" Class="mb-2">Use a fasting or 2-hour glucose reading if you have one.</MudText>
+                <MudNumericField T="double" @bind-Value="_diabetes.Glucose" Label="Glucose (mg/dL)" Min="40" Max="400" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_diabetes.BloodPressure" Label="Diastolic blood pressure (mm Hg)" Min="30" Max="160" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_diabetes.Bmi" Label="BMI (kg/m²)" Step="0.1" Min="10" Max="70" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_diabetes.Age" Label="Age (years)" Min="10" Max="100" Variant="Variant.Outlined" Class="mb-2" />
+                <MudNumericField T="double" @bind-Value="_diabetes.Pregnancies" Label="Pregnancies (0 if none)" Min="0" Max="20" Variant="Variant.Outlined" Class="mb-2" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="PredictDiabetesAsync" Disabled="_busy">Predict diabetes risk</MudButton>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <ResultView Result="_diabetesResult" />
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+    <MudTabPanel Text="About the models" Icon="@Icons.Material.Filled.Info">
+        <MudTable Items="_models" Dense="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>Model</MudTh><MudTh>Training data</MudTh><MudTh>Features</MudTh><MudTh>Train / test rows</MudTh><MudTh>Accuracy</MudTh><MudTh>Precision</MudTh><MudTh>Recall</MudTh><MudTh>AUC</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Title</MudTd>
+                <MudTd>@context.Dataset</MudTd>
+                <MudTd>@string.Join(", ", context.Features)</MudTd>
+                <MudTd>@context.Metrics.TrainRows / @context.Metrics.TestRows</MudTd>
+                <MudTd>@context.Metrics.Accuracy.ToString("P1")</MudTd>
+                <MudTd>@context.Metrics.Precision.ToString("P1")</MudTd>
+                <MudTd>@context.Metrics.Recall.ToString("P1")</MudTd>
+                <MudTd>@context.Metrics.Auc.ToString("0.000")</MudTd>
+            </RowTemplate>
+        </MudTable>
+        <MudText Typo="Typo.body2" Class="mt-3">
+            Both models are logistic regressions trained in C# by BloodLink at start-up (gradient descent with L2 regularisation on standardised features,
+            80/20 train-test split with a fixed seed). The scores above come from the 20% of rows the model never saw while training.
+        </MudText>
+    </MudTabPanel>
+</MudTabs>
+
+@if (_history.Count > 0)
+{
+    <MudPaper Class="pa-4 mt-4">
+        <MudText Typo="Typo.h6" Class="mb-2">My screenings</MudText>
+        <MudTable Items="_history" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>Date</MudTh><MudTh>Disease</MudTh><MudTh>Probability</MudTh><MudTh>Risk</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.CreatedAt.ToString("dd MMM yyyy, HH:mm")</MudTd>
+                <MudTd>@context.Disease</MudTd>
+                <MudTd>@context.Probability.ToString("P0")</MudTd>
+                <MudTd>@context.RiskLevel</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+}
+
+@code {
+    private int _tab;
+    private readonly AnemiaInput _anemia = new();
+    private readonly DiabetesInput _diabetes = new();
+    private DiseasePredictionDto? _anemiaResult, _diabetesResult;
+    private IReadOnlyList<DiseaseModelInfo> _models = [];
+    private List<HealthScreeningDto> _history = [];
+    private bool _busy;
+
+    protected override async Task LoadAsync()
+    {
+        _models = await Task.Run(() => Health.Models());
+        _history = await Health.GetHistoryAsync(UserId);
+    }
+
+    private async Task PredictAnemiaAsync()
+    {
+        _busy = true;
+        await TryAsync(async () => _anemiaResult = await Health.PredictAnemiaAsync(UserId, _anemia));
+        _history = await Health.GetHistoryAsync(UserId);
+        _busy = false;
+    }
+
+    private async Task PredictDiabetesAsync()
+    {
+        _busy = true;
+        await TryAsync(async () => _diabetesResult = await Health.PredictDiabetesAsync(UserId, _diabetes));
+        _history = await Health.GetHistoryAsync(UserId);
+        _busy = false;
+    }
+}

@@ -1,0 +1,126 @@
+@page "/recipient"
+@attribute [Authorize(Roles = "Recipient")]
+@inherits AppComponentBase
+
+<PageTitle>Recipient dashboard · BloodLink</PageTitle>
+
+@if (_me is null)
+{
+    @if (Loading) { <MudProgressLinear Indeterminate="true" /> }
+    else { <MudAlert Severity="Severity.Warning">No recipient profile found for this account.</MudAlert> }
+}
+else
+{
+    <PageHeader Title="@($"Hello, {_me.FullName.Split(' ')[0]}")" Subtitle="Track your blood requests and the donors who answer them.">
+        <MudButton Href="/recipient/requests/new" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddCircle">Request blood</MudButton>
+    </PageHeader>
+
+    <MudGrid>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4 d-flex align-center gap-4" Style="height:100%">
+                <div class="blood-badge">@_me.BloodGroup.ToDisplay()</div>
+                <div>
+                    <MudText Typo="Typo.subtitle1">Patient blood group</MudText>
+                    <MudText Typo="Typo.caption">@(_me.MedicalCondition ?? "No condition noted")</MudText>
+                </div>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_requests.Count(r => r.Status is RequestStatus.Open or RequestStatus.PartiallyFilled)</MudText>
+                <MudText Typo="Typo.body2">Open requests</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_requests.Sum(r => r.UnitsConfirmed)</MudText>
+                <MudText Typo="Typo.body2">Donors confirmed</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_supply.Sum(s => s.EligibleDonorsNearby)</MudText>
+                <MudText Typo="Typo.body2">Compatible donors within 15 km</MudText>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">My blood requests</MudText>
+                <MudTable Items="_requests" Dense="true" Hover="true" Elevation="0" RowsPerPage="5">
+                    <HeaderContent>
+                        <MudTh>Patient</MudTh><MudTh>Group</MudTh><MudTh>Hospital</MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<RequestSummaryDto, object>(x => x.RequiredBy)">Needed by</MudTableSortLabel></MudTh>
+                        <MudTh>Progress</MudTh><MudTh>Status</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.PatientName</MudTd>
+                        <MudTd><span class="group-chip">@context.BloodGroup.ToDisplay()</span></MudTd>
+                        <MudTd>@context.HospitalName</MudTd>
+                        <MudTd>@context.RequiredBy.ToString("dd MMM, HH:mm")</MudTd>
+                        <MudTd Style="min-width:140px">
+                            <MudProgressLinear Value="@(100.0 * context.UnitsConfirmed / context.UnitsRequired)" Color="Color.Success" />
+                            <MudText Typo="Typo.caption">@context.UnitsConfirmed / @context.UnitsRequired donors</MudText>
+                        </MudTd>
+                        <MudTd>@context.Status</MudTd>
+                        <MudTd>
+                            @if (context.Status is RequestStatus.Open or RequestStatus.PartiallyFilled)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => CancelAsync(context))">Cancel</MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent><MudText Color="Color.Secondary">No requests yet. Use "Request blood" to file one through a hospital.</MudText></NoRecordsContent>
+                    <PagerContent><MudTablePager /></PagerContent>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <BloodCpCard Group="_me.BloodGroup" />
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Compatible supply for @_me.BloodGroup.ToDisplay()</MudText>
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <thead><tr><th>Donor group</th><th>Eligible donors within 15 km</th><th>Units in hospital stock</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in _supply)
+                        {
+                            <tr><td><span class="group-chip">@s.BloodGroup.ToDisplay()</span></td><td>@s.EligibleDonorsNearby</td><td>@s.UnitsInStock</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <MudStack Spacing="2">
+                <QuickLink Href="/accidents/report" Icon="@Icons.Material.Filled.CarCrash" Title="Report an accident" Text="Help hospitals prepare and grow the heatmap." />
+                <QuickLink Href="/health-ai" Icon="@Icons.Material.Filled.HealthAndSafety" Title="Disease prediction" Text="Check anaemia or diabetes risk with our AI model." />
+                <QuickLink Href="/recipient/profile" Icon="@Icons.Material.Filled.Person" Title="My profile" Text="Blood group, address and preferred hospital." />
+            </MudStack>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private RecipientMeDto? _me;
+    private List<RequestSummaryDto> _requests = [];
+    private List<NearbySupplyDto> _supply = [];
+
+    protected override async Task LoadAsync()
+    {
+        _me = await Recipients.GetMeAsync(UserId);
+        if (_me is null) return;
+        _requests = await Recipients.GetMyRequestsAsync(UserId);
+        _supply = await Recipients.GetNearbySupplyAsync(UserId);
+    }
+
+    private async Task CancelAsync(RequestSummaryDto r)
+    {
+        if (await TryAsync(() => Recipients.CancelRequestAsync(UserId, r.Id), "Request cancelled."))
+            _requests = await Recipients.GetMyRequestsAsync(UserId);
+    }
+}

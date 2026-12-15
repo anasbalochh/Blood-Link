@@ -1,0 +1,103 @@
+@page "/accidents/report"
+@attribute [Authorize]
+@inherits AppComponentBase
+
+<PageTitle>Report an accident · BloodLink</PageTitle>
+
+<PageHeader Title="Report an accident" Subtitle="Your report goes on the accident heatmap and trains the accident forecast. Serious reports alert the nearest hospitals straight away." />
+
+<MudGrid>
+    <MudItem xs="12" md="5">
+        <MudPaper Class="pa-4">
+            <EditForm Model="_dto" OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+                <MudSelect T="AccidentSeverity" @bind-Value="_dto.Severity" Label="Severity" Variant="Variant.Outlined" Class="mb-3">
+                    <MudSelectItem Value="AccidentSeverity.Minor">Minor: no one badly hurt</MudSelectItem>
+                    <MudSelectItem Value="AccidentSeverity.Serious">Serious: injured people need hospital care</MudSelectItem>
+                    <MudSelectItem Value="AccidentSeverity.Critical">Critical: life-threatening, heavy bleeding</MudSelectItem>
+                </MudSelect>
+                <MudNumericField T="int" @bind-Value="_dto.Casualties" Label="Injured people" Min="0" Max="200" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField T="string" @bind-Value="_dto.Description" Label="What happened?" Lines="3" Variant="Variant.Outlined" Class="mb-3"
+                              For="@(() => _dto.Description)" Placeholder="Bus and motorbike collision at the chowk..." />
+                <MudTextField T="string" @bind-Value="_dto.Address" Label="Place (or pick on the map)" Variant="Variant.Outlined" Class="mb-2"
+                              Placeholder="Kalma Chowk, Lahore" />
+                <div class="d-flex align-center gap-2 mb-3">
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.MyLocation" OnClick="UseMyLocationAsync">Use my location</MudButton>
+                    @if (_dto.Latitude is { } lat && _dto.Longitude is { } lng)
+                    {
+                        <MudText Typo="Typo.caption">Pinned at @lat.ToString("0.0000"), @lng.ToString("0.0000")</MudText>
+                    }
+                </div>
+                <MudTextField T="DateTime?" @bind-Value="_dto.OccurredAt" Label="When" InputType="InputType.DateTimeLocal" Format="yyyy-MM-ddTHH:mm" Variant="Variant.Outlined" Class="mb-3" />
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" FullWidth="true">Submit report</MudButton>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">In an emergency call 1122 (Rescue) first. This report does not replace an emergency call.</MudText>
+            </EditForm>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="7">
+        <MudPaper Class="pa-2">
+            <LeafletMap @ref="_map" Height="460px" ShowCenter="false" Zoom="12" OnPick="OnPickAsync" />
+        </MudPaper>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Click the map to pin the exact spot.</MudText>
+    </MudItem>
+
+    <MudItem xs="12">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">My reports</MudText>
+            <MudTable Items="_mine" Dense="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>When</MudTh><MudTh>Severity</MudTh><MudTh>Injured</MudTh><MudTh>Place</MudTh><MudTh>Status</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.OccurredAt.ToString("dd MMM, HH:mm")</MudTd>
+                    <MudTd>@context.Severity</MudTd>
+                    <MudTd>@context.Casualties</MudTd>
+                    <MudTd>@(context.Address ?? $"{context.Latitude:0.0000}, {context.Longitude:0.0000}")</MudTd>
+                    <MudTd>@context.Status</MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText Color="Color.Secondary">You have not reported any accidents.</MudText></NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private ReportAccidentDto _dto = new() { OccurredAt = DateTime.Now };
+    private List<AccidentDto> _mine = [];
+    private LeafletMap? _map;
+    private bool _busy;
+
+    protected override async Task LoadAsync() => _mine = await Accidents.GetMineAsync(UserId);
+
+    private Task OnPickAsync(LeafletMap.LatLng p)
+    {
+        _dto.Latitude = p.lat;
+        _dto.Longitude = p.lng;
+        return Task.CompletedTask;
+    }
+
+    private async Task UseMyLocationAsync()
+    {
+        if (_map is null) return;
+        if (await _map.LocateAsync() is { } p)
+        {
+            _dto.Latitude = p.lat;
+            _dto.Longitude = p.lng;
+            await _map.SetPickAsync(p.lat, p.lng);
+        }
+        else Snackbar.Add("Location is not available. Pick the spot on the map instead.", Severity.Warning);
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        var serious = _dto.Severity != AccidentSeverity.Minor;
+        if (await TryAsync(() => Accidents.ReportAsync(UserId, _dto),
+                serious ? "Report sent. The response agent is alerting nearby hospitals." : "Thank you, your report is on the heatmap."))
+        {
+            _dto = new() { OccurredAt = DateTime.Now };
+            _mine = await Accidents.GetMineAsync(UserId);
+        }
+        _busy = false;
+    }
+}

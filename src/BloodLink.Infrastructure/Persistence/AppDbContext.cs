@@ -18,6 +18,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<CampRegistration> CampRegistrations => Set<CampRegistration>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Feedback> Feedback => Set<Feedback>();
+    public DbSet<RecipientProfile> Recipients => Set<RecipientProfile>();
+    public DbSet<AccidentReport> Accidents => Set<AccidentReport>();
+    public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
+    public DbSet<AgentStep> AgentSteps => Set<AgentStep>();
+    public DbSet<HealthScreening> HealthScreenings => Set<HealthScreening>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -59,7 +64,59 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.Urgency).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => new { x.Status, x.RequiredBy });
+            e.HasOne(x => x.Recipient).WithMany(r => r.Requests).HasForeignKey(x => x.RecipientProfileId);
             e.Ignore(x => x.IsActive);
+        });
+
+        b.Entity<RecipientProfile>(e =>
+        {
+            e.HasIndex(x => x.UserId).IsUnique();
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
+            e.HasOne(x => x.PreferredHospital).WithMany().HasForeignKey(x => x.PreferredHospitalId);
+            e.Property(x => x.BloodGroup).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Phone).HasMaxLength(30);
+            e.Property(x => x.Address).HasMaxLength(250);
+            e.Property(x => x.MedicalCondition).HasMaxLength(250);
+            e.Ignore(x => x.CompatibleDonorGroups);
+        });
+
+        b.Entity<AccidentReport>(e =>
+        {
+            e.HasOne(x => x.Reporter).WithMany().HasForeignKey(x => x.ReporterUserId);
+            e.Property(x => x.Address).HasMaxLength(250);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Severity).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => x.OccurredAt);
+            e.Ignore(x => x.SeverityWeight);
+            e.Ignore(x => x.ExpectedUnits);
+            e.Ignore(x => x.CountsForAnalytics);
+        });
+
+        b.Entity<AgentRun>(e =>
+        {
+            e.Property(x => x.Goal).HasMaxLength(500);
+            e.Property(x => x.Trigger).HasMaxLength(60);
+            e.Property(x => x.Planner).HasMaxLength(40);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Summary).HasMaxLength(4000);
+            e.HasIndex(x => x.StartedAt);
+        });
+
+        b.Entity<AgentStep>(e =>
+        {
+            e.HasOne(x => x.Run).WithMany(r => r.Steps).HasForeignKey(x => x.AgentRunId);
+            e.Property(x => x.AgentName).HasMaxLength(60);
+            e.Property(x => x.Input).HasMaxLength(2000);
+        });
+
+        b.Entity<HealthScreening>(e =>
+        {
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
+            e.Property(x => x.Disease).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.InputsJson).HasMaxLength(1000);
+            e.Property(x => x.RiskLevel).HasMaxLength(20);
+            e.HasIndex(x => new { x.UserId, x.CreatedAt });
         });
 
         b.Entity<RequestResponse>(e =>

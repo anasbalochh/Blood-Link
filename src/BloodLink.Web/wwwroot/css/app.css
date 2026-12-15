@@ -22,6 +22,19 @@ html, body { font-family: 'Roboto', sans-serif; }
 .group-tile .g { font-weight: 700; color: #C62828; }
 .group-tile .u { font-size: 1.6rem; font-weight: 700; }
 
+/* Blood CP compatibility matrix */
+.cp-matrix { border-collapse: collapse; width: 100%; text-align: center; }
+.cp-matrix th, .cp-matrix td { border: 1px solid #eee; padding: 6px 4px; font-size: .9rem; }
+.cp-matrix th { background: #FAF7F7; }
+.cp-matrix td.yes { background: #E8F5E9; color: #2E7D32; font-weight: 700; }
+.cp-matrix td.no { color: #BDBDBD; }
+.cp-matrix .hl { outline: 2px solid #C62828; outline-offset: -2px; }
+.group-chip { display: inline-block; min-width: 40px; padding: 2px 8px; margin: 2px; border-radius: 12px; background: #FFEBEE; color: #B71C1C; font-weight: 700; text-align: center; }
+.quick-link { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 8px; border: 1px solid #eee; text-decoration: none; color: inherit; height: 100%; }
+.quick-link:hover { background: #FFF5F5; border-color: #C62828; }
+.agent-step { border-left: 3px solid #C62828; padding-left: 12px; margin-bottom: 12px; }
+.agent-step pre { white-space: pre-wrap; word-break: break-word; font-size: .78rem; background: #FAFAFA; padding: 8px; border-radius: 6px; max-height: 220px; overflow: auto; }
+
 /* Static account pages */
 .account-shell { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #FAF7F7; }
 .account-brand { display: flex; align-items: center; gap: 8px; font-size: 1.5rem; font-weight: 700; color: #C62828; text-decoration: none; margin-bottom: 16px; }
