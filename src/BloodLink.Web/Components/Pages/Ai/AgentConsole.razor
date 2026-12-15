@@ -1,0 +1,112 @@
+@page "/agents"
+@attribute [Authorize(Roles = "Admin,Hospital")]
+@inherits AppComponentBase
+@using BloodLink.Application.Agents
+
+<PageTitle>AI agents · BloodLink</PageTitle>
+
+<PageHeader Title="Agentic AI" Subtitle="@($"A coordinator agent plans the work and calls specialist agents. Planner: {_planner}.")" />
+
+<MudGrid>
+    <MudItem xs="12" md="5">
+        <MudPaper Class="pa-4 mb-3">
+            <MudText Typo="Typo.h6" Class="mb-2">Give the coordinator a goal</MudText>
+            <MudTextField T="string" @bind-Value="_goal" Lines="3" Variant="Variant.Outlined" Label="Goal" />
+            <div class="d-flex flex-wrap gap-2 my-2">
+                @foreach (var s in _suggestions)
+                {
+                    <MudChip T="string" Size="Size.Small" OnClick="@(() => _goal = s)">@s</MudChip>
+                }
+            </div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RunAsync" Disabled="@(_running || string.IsNullOrWhiteSpace(_goal))" StartIcon="@Icons.Material.Filled.PlayArrow">
+                @(_running ? "Agents working..." : "Run agents")
+            </MudButton>
+            @if (_running) { <MudProgressLinear Indeterminate="true" Class="mt-2" /> }
+        </MudPaper>
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Specialist agents</MudText>
+            @foreach (var a in _agents)
+            {
+                <div class="mb-2">
+                    <MudText Typo="Typo.body2"><b>@a.Name</b> @if (a.TakesAction) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">takes action</MudChip> }</MudText>
+                    <MudText Typo="Typo.caption">@a.Description</MudText>
+                </div>
+            }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="7">
+        @if (_selected is { } run)
+        {
+            <MudPaper Class="pa-4 mb-3">
+                <div class="d-flex align-center">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">Run #@run.Id</MudText>
+                    <MudChip T="string" Size="Size.Small" Color="@(run.Status == AgentRunStatus.Completed ? Color.Success : run.Status == AgentRunStatus.Failed ? Color.Error : Color.Info)">@run.Status</MudChip>
+                </div>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@run.Trigger · @run.Planner · @run.StartedAt.ToString("dd MMM, HH:mm:ss")</MudText>
+                <MudText Typo="Typo.body2" Class="mt-1"><b>Goal:</b> @run.Goal</MudText>
+                <MudAlert Severity="Severity.Info" Class="my-3" Style="white-space:pre-wrap">@run.Summary</MudAlert>
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Agent calls</MudText>
+                @foreach (var s in run.Steps)
+                {
+                    <div class="agent-step" style="@(s.Succeeded ? "" : "border-color:#EF6C00")">
+                        <MudText Typo="Typo.body2"><b>@s.Order. @s.AgentName</b> <MudText Typo="Typo.caption" Inline="true">input @s.Input</MudText></MudText>
+                        <pre>@s.Output</pre>
+                    </div>
+                }
+            </MudPaper>
+        }
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Recent runs</MudText>
+            <MudTable Items="_runs" Dense="true" Hover="true" Elevation="0" OnRowClick="@((TableRowClickEventArgs<AgentRunDto> e) => _selected = e.Item)" RowsPerPage="10">
+                <HeaderContent><MudTh>#</MudTh><MudTh>When</MudTh><MudTh>Trigger</MudTh><MudTh>Goal</MudTh><MudTh>Calls</MudTh><MudTh>Status</MudTh></HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.Id</MudTd>
+                    <MudTd>@context.StartedAt.ToString("dd MMM, HH:mm")</MudTd>
+                    <MudTd>@context.Trigger</MudTd>
+                    <MudTd>@context.Goal</MudTd>
+                    <MudTd>@context.Steps.Count</MudTd>
+                    <MudTd>@context.Status</MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText Color="Color.Secondary">No runs yet.</MudText></NoRecordsContent>
+                <PagerContent><MudTablePager /></PagerContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string _goal = "Give me today's briefing: accident risk, blood demand, stock and what we should do.";
+    private readonly string[] _suggestions =
+    [
+        "Give me today's briefing: accident risk, blood demand, stock and what we should do.",
+        "Forecast blood demand for next week and check the stock.",
+        "Which accident hotspots are most dangerous this week?",
+        "O- stock is low: call O- donors near the city centre.",
+        "Make a resource plan: what should be transferred between hospitals?",
+    ];
+    private IReadOnlyList<AgentInfoDto> _agents = [];
+    private List<AgentRunDto> _runs = [];
+    private AgentRunDto? _selected;
+    private string _planner = "";
+    private bool _running;
+
+    protected override async Task LoadAsync()
+    {
+        _agents = AgentOrchestrator.Agents();
+        _planner = AgentOrchestrator.PlannerName;
+        _runs = await AgentOrchestrator.GetRunsAsync(50);
+        _selected ??= _runs.FirstOrDefault();
+    }
+
+    private async Task RunAsync()
+    {
+        _running = true;
+        await TryAsync(async () =>
+        {
+            _selected = await AgentOrchestrator.RunAsync(new AgentJob(_goal.Trim(), AgentTriggers.Manual, UserId));
+        });
+        _runs = await AgentOrchestrator.GetRunsAsync(50);
+        _running = false;
+    }
+}

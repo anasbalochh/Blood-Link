@@ -6,7 +6,8 @@
 <MudText Typo="Typo.h5" Class="mb-4"><b>Create your account</b></MudText>
 
 <div class="tabs">
-    <a href="/account/register" class="@(IsHospital ? "" : "active")">Join as donor</a>
+    <a href="/account/register" class="@(IsHospital || IsRecipient ? "" : "active")">Join as donor</a>
+    <a href="/account/register?as=recipient" class="@(IsRecipient ? "active" : "")">I need blood</a>
     <a href="/account/register?as=hospital" class="@(IsHospital ? "active" : "")">Register hospital</a>
 </div>
 
@@ -17,7 +18,7 @@
 
 <form method="post" action="/account/signup">
     <AntiforgeryToken />
-    <input type="hidden" name="As" value="@(IsHospital ? "hospital" : "donor")" />
+    <input type="hidden" name="As" value="@(IsHospital ? "hospital" : IsRecipient ? "recipient" : "donor")" />
 
     @if (IsHospital)
     {
@@ -39,6 +40,11 @@
                 <option value="@g">@g.ToDisplay()</option>
             }
         </select>
+        @if (IsRecipient)
+        {
+            <label for="cond">Condition or reason (optional)</label>
+            <input id="cond" name="MedicalCondition" maxlength="250" placeholder="Thalassaemia, surgery, accident..." />
+        }
     }
 
     <div class="row2">
@@ -66,12 +72,16 @@
         </div>
     </div>
 
-    <button type="submit" class="btn">@(IsHospital ? "Register hospital" : "Join as donor")</button>
+    <button type="submit" class="btn">@(IsHospital ? "Register hospital" : IsRecipient ? "Create recipient account" : "Join as donor")</button>
 </form>
 
 @if (IsHospital)
 {
     <p class="seed">Hospitals can post requests after an admin verifies the licence.</p>
+}
+@if (IsRecipient)
+{
+    <p class="seed">Recipients file blood requests through a verified hospital and track donors as they respond.</p>
 }
 <p style="margin-top:16px">Already registered? <a href="/account/login">Log in</a></p>
 
@@ -79,4 +89,5 @@
     [SupplyParameterFromQuery] public string? As { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private bool IsHospital => As == "hospital";
+    private bool IsRecipient => As == "recipient";
 }

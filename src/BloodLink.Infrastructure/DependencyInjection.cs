@@ -1,4 +1,5 @@
 using BloodLink.Application.Abstractions;
+using BloodLink.Application.Agents;
 using BloodLink.Infrastructure.External;
 using BloodLink.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,16 @@ public static class DependencyInjection
         services.Configure<SmtpOptions>(config.GetSection(SmtpOptions.Section));
         services.AddTransient<IEmailSender, SmtpEmailSender>();
         services.AddScoped<DbSeeder>();
+
+        // Agentic AI: with an Anthropic API key, Claude plans which sub-agents to call; without one the rule-based planner runs.
+        services.Configure<ClaudeOptions>(config.GetSection(ClaudeOptions.Section));
+        var key = config[$"{ClaudeOptions.Section}:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+        if (!string.IsNullOrWhiteSpace(key))
+        {
+            services.PostConfigure<ClaudeOptions>(o => o.ApiKey ??= key);
+            services.AddScoped<IAgentPlanner, ClaudeAgentPlanner>();
+        }
         return services;
     }
 }

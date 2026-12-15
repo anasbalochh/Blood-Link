@@ -1,0 +1,14 @@
+<a class="quick-link" href="@Href">
+    <MudIcon Icon="@Icon" Color="Color.Primary" Size="Size.Large" />
+    <div>
+        <MudText Typo="Typo.subtitle1"><b>@Title</b></MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">@Text</MudText>
+    </div>
+</a>
+
+@code {
+    [Parameter] public string Href { get; set; } = "/";
+    [Parameter] public string Icon { get; set; } = Icons.Material.Filled.Link;
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Text { get; set; } = "";
+}

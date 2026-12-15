@@ -104,7 +104,7 @@ public class RequestService(
     {
         var donor = await db.Donors.Include(d => d.User).FirstOrDefaultAsync(d => d.UserId == donorUserId, ct)
                     ?? throw new BusinessRuleException("Donor profile not found.");
-        var request = await db.Requests.Include(r => r.Hospital).Include(r => r.Responses)
+        var request = await db.Requests.Include(r => r.Hospital).Include(r => r.Responses).Include(r => r.Recipient)
                           .FirstOrDefaultAsync(r => r.Id == requestId, ct)
                       ?? throw new BusinessRuleException("Request not found.");
 
@@ -138,6 +138,10 @@ public class RequestService(
             await notifier.NotifyAsync(donorUserId, "Thank you for accepting",
                 $"Please book a slot at {request.Hospital.Name} before {request.RequiredBy:dd MMM, HH:mm}.",
                 $"/donor/appointments/book?hospitalId={request.HospitalId}&requestId={request.Id}", email: false, ct: ct);
+            if (request.Recipient is { } recipient)
+                await notifier.NotifyAsync(recipient.UserId, "A donor is coming",
+                    $"A {donor.BloodGroup.ToDisplay()} donor accepted your request for {request.PatientName} at {request.Hospital.Name}. {request.UnitsRemaining()} unit(s) still needed.",
+                    "/recipient", ct: ct);
         }
         return new ResponseDto(response.Id, donor.Id, donor.User!.FullName, donor.Phone, donor.User.Email, donor.BloodGroup, response.Status, response.RespondedAt);
     }

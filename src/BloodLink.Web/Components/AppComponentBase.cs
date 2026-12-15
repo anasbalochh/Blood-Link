@@ -32,6 +32,12 @@ public abstract class AppComponentBase : OwningComponentBase
     protected IReportService Reports => Svc<IReportService>();
     protected IDonorService Donors => Svc<IDonorService>();
     protected IFeedbackService FeedbackSvc => Svc<IFeedbackService>();
+    protected IRecipientService Recipients => Svc<IRecipientService>();
+    protected IBloodCpService BloodCp => Svc<IBloodCpService>();
+    protected IAccidentService Accidents => Svc<IAccidentService>();
+    protected IForecastService Forecasts => Svc<IForecastService>();
+    protected IDiseasePredictionService Health => Svc<IDiseasePredictionService>();
+    protected BloodLink.Application.Agents.IAgentOrchestrator AgentOrchestrator => Svc<BloodLink.Application.Agents.IAgentOrchestrator>();
 
     protected override async Task OnInitializedAsync()
     {

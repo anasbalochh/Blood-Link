@@ -1,3 +1,4 @@
+@using BloodLink.Application.AI
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
@@ -5,15 +6,20 @@
 
 @code {
     public record MapMarker(int id, double lat, double lng, string label, string? popup = null, string? color = null);
+    public record LatLng(double lat, double lng);
 
     [Parameter] public double Latitude { get; set; } = GeoDefaults.Latitude;
     [Parameter] public double Longitude { get; set; } = GeoDefaults.Longitude;
     [Parameter] public int Zoom { get; set; } = 12;
     [Parameter] public double RadiusKm { get; set; }
     [Parameter] public string CenterLabel { get; set; } = "Hospital";
+    [Parameter] public bool ShowCenter { get; set; } = true;
     [Parameter] public IReadOnlyList<MapMarker> Markers { get; set; } = [];
+    [Parameter] public IReadOnlyList<HeatPoint>? Heat { get; set; }
     [Parameter] public string Height { get; set; } = "420px";
     [Parameter] public EventCallback<int> OnMarkerClick { get; set; }
+    /// <summary>When set, clicking the map picks a location.</summary>
+    [Parameter] public EventCallback<LatLng> OnPick { get; set; }
 
     private readonly string _id = "map-" + Guid.NewGuid().ToString("N")[..8];
     private DotNetObjectReference<LeafletMap>? _ref;
@@ -25,20 +31,32 @@
         {
             _ref = DotNetObjectReference.Create(this);
             _ready = await JS.InvokeAsync<bool>("bloodLinkMap.init", _id, Latitude, Longitude, Zoom);
+            if (_ready && OnPick.HasDelegate) await JS.InvokeVoidAsync("bloodLinkMap.enablePick", _id, _ref);
             await RefreshAsync();
         }
     }
 
-    /// <summary>Redraws the centre marker, radius circle and donor markers.</summary>
+    /// <summary>Redraws the centre marker, radius circle, markers and heat layer.</summary>
     public async Task RefreshAsync()
     {
         if (!_ready) return;
-        await JS.InvokeVoidAsync("bloodLinkMap.setCenter", _id, Latitude, Longitude, RadiusKm, CenterLabel);
+        await JS.InvokeVoidAsync("bloodLinkMap.setCenter", _id, Latitude, Longitude, RadiusKm, CenterLabel, ShowCenter);
         await JS.InvokeVoidAsync("bloodLinkMap.setMarkers", _id, Markers, _ref);
+        if (Heat is not null) await JS.InvokeVoidAsync("bloodLinkMap.setHeat", _id, Heat);
     }
+
+    public async Task SetPickAsync(double lat, double lng)
+    {
+        if (_ready) await JS.InvokeVoidAsync("bloodLinkMap.setPick", _id, lat, lng);
+    }
+
+    public async Task<LatLng?> LocateAsync() => _ready ? await JS.InvokeAsync<LatLng?>("bloodLinkMap.locate") : null;
 
     [JSInvokable]
     public Task OnMarkerClicked(int id) => OnMarkerClick.InvokeAsync(id);
+
+    [JSInvokable]
+    public Task OnMapPicked(double lat, double lng) => OnPick.InvokeAsync(new LatLng(lat, lng));
 
     public async ValueTask DisposeAsync()
     {

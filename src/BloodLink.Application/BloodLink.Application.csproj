@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="AI\Data\*.csv" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\BloodLink.Domain\BloodLink.Domain.csproj" />
   </ItemGroup>
 

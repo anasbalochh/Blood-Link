@@ -29,7 +29,7 @@
                 </MudSelect>
             </MudItem>
             <MudItem xs="6" sm="2">
-                <MudSelect T="BloodGroup" @bind-Value="_newGroup" Label="Blood group" Disabled="@(_newRole != UserRole.Donor)" ToStringFunc="@(g => g.ToDisplay())">
+                <MudSelect T="BloodGroup" @bind-Value="_newGroup" Label="Blood group" Disabled="@(_newRole is not (UserRole.Donor or UserRole.Recipient))" ToStringFunc="@(g => g.ToDisplay())">
                     @foreach (var g in Enum.GetValues<BloodGroup>())
                     {
                         <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>

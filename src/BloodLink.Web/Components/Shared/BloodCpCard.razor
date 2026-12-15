@@ -1,0 +1,33 @@
+@* Compact Blood CP (compatibility panel) card for the dashboards. *@
+<MudPaper Class="pa-4" Style="height:100%">
+    <div class="d-flex align-center mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.CompareArrows" Color="Color.Primary" Class="mr-2" />
+        <MudText Typo="Typo.h6" Class="flex-grow-1">Blood CP</MudText>
+        <MudButton Href="/blood-cp" Variant="Variant.Text" Color="Color.Primary">Open</MudButton>
+    </div>
+    @if (Group is { } g)
+    {
+        <MudText Typo="Typo.body2">Your group <b>@g.ToDisplay()</b> can give red cells to:</MudText>
+        <div class="mb-2">
+            @foreach (var r in BloodCompatibility.CompatibleRecipientGroups(g))
+            {
+                <span class="group-chip">@r.ToDisplay()</span>
+            }
+        </div>
+        <MudText Typo="Typo.body2">and can receive from:</MudText>
+        <div>
+            @foreach (var d in BloodCompatibility.CompatibleDonorGroups(g))
+            {
+                <span class="group-chip">@d.ToDisplay()</span>
+            }
+        </div>
+    }
+    else
+    {
+        <MudText Typo="Typo.body2">Compatibility matrix for red cells and plasma, with live stock and eligible donors for every group.</MudText>
+    }
+</MudPaper>
+
+@code {
+    [Parameter] public BloodGroup? Group { get; set; }
+}

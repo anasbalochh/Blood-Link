@@ -1,0 +1,77 @@
+@page "/recipient/requests/new"
+@attribute [Authorize(Roles = "Recipient")]
+@inherits AppComponentBase
+
+<PageTitle>Request blood · BloodLink</PageTitle>
+
+<PageHeader Title="Request blood" Subtitle="Your request is posted through a verified hospital and sent to compatible donors nearby." />
+
+<MudPaper Class="pa-4" Style="max-width:720px">
+    <EditForm Model="_dto" OnValidSubmit="SubmitAsync">
+        <DataAnnotationsValidator />
+        <MudSelect T="int" @bind-Value="_dto.HospitalId" Label="Hospital" Variant="Variant.Outlined" Class="mb-3" For="@(() => _dto.HospitalId)">
+            @foreach (var h in _hospitals)
+            {
+                <MudSelectItem Value="h.Id">@h.Name · @h.Address</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" @bind-Value="_dto.PatientName" Label="Patient name" Variant="Variant.Outlined" Class="mb-3" For="@(() => _dto.PatientName)" />
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="BloodGroup?" @bind-Value="_dto.BloodGroup" Label="Blood group" Variant="Variant.Outlined" ToStringFunc="@(g => g?.ToDisplay() ?? "")">
+                    @foreach (var g in Enum.GetValues<BloodGroup>())
+                    {
+                        <MudSelectItem T="BloodGroup?" Value="g">@g.ToDisplay()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int" @bind-Value="_dto.UnitsRequired" Label="Units" Min="1" Max="10" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="Urgency" @bind-Value="_dto.Urgency" Label="Urgency" Variant="Variant.Outlined">
+                    @foreach (var u in Enum.GetValues<Urgency>())
+                    {
+                        <MudSelectItem Value="u">@u</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="DateTime?" @bind-Value="_dto.RequiredBy" Label="Needed by" InputType="InputType.DateTimeLocal" Format="yyyy-MM-ddTHH:mm" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudSlider T="int" @bind-Value="_dto.RadiusKm" Min="5" Max="50" Step="5" Color="Color.Primary">Search donors within @_dto.RadiusKm km of the hospital</MudSlider>
+            </MudItem>
+        </MudGrid>
+        @if (_dto.BloodGroup is { } bg)
+        {
+            <MudText Typo="Typo.body2" Class="my-2">Donors who can give to @bg.ToDisplay(): @string.Join(", ", BloodCompatibility.CompatibleDonorGroups(bg).Select(g => g.ToDisplay()))</MudText>
+        }
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" Class="mt-2">Send request</MudButton>
+    </EditForm>
+</MudPaper>
+
+@code {
+    private readonly RecipientRequestDto _dto = new();
+    private List<HospitalDto> _hospitals = [];
+    private bool _busy;
+
+    protected override async Task LoadAsync()
+    {
+        _hospitals = await Hospitals.GetVerifiedAsync();
+        if (await Recipients.GetMeAsync(UserId) is { } me)
+        {
+            _dto.BloodGroup = me.BloodGroup;
+            _dto.PatientName = me.FullName;
+            _dto.HospitalId = me.PreferredHospitalId ?? _hospitals.FirstOrDefault()?.Id ?? 0;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        if (await TryAsync(() => Recipients.CreateRequestAsync(UserId, _dto), "Request sent. Compatible donors and the hospital have been notified."))
+            Nav.NavigateTo("/recipient");
+        _busy = false;
+    }
+}

@@ -1,0 +1,125 @@
+@page "/accidents/heatmap"
+@attribute [Authorize]
+@inherits AppComponentBase
+
+<PageTitle>Accident heatmap · BloodLink</PageTitle>
+
+<PageHeader Title="Accident heatmap" Subtitle="Built from accidents reported by BloodLink users. Recent and severe accidents glow hotter.">
+    <MudButton Href="/accidents/report" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.CarCrash">Report accident</MudButton>
+</PageHeader>
+
+<MudPaper Class="pa-3 mb-3 d-flex flex-wrap gap-4 align-center">
+    <MudSelect T="int" Value="_days" ValueChanged="DaysChangedAsync" Label="Period" Dense="true" Style="max-width:160px">
+        <MudSelectItem Value="7">Last 7 days</MudSelectItem>
+        <MudSelectItem Value="30">Last 30 days</MudSelectItem>
+        <MudSelectItem Value="90">Last 90 days</MudSelectItem>
+    </MudSelect>
+    <MudSelect T="AccidentSeverity" Value="_min" ValueChanged="SeverityChangedAsync" Label="Severity" Dense="true" Style="max-width:200px">
+        <MudSelectItem Value="AccidentSeverity.Minor">All accidents</MudSelectItem>
+        <MudSelectItem Value="AccidentSeverity.Serious">Serious and critical</MudSelectItem>
+        <MudSelectItem Value="AccidentSeverity.Critical">Critical only</MudSelectItem>
+    </MudSelect>
+    @if (_heat is not null)
+    {
+        <MudText><b>@_heat.Count</b> accidents · <b>@_heat.Serious</b> serious · <b>@_heat.Casualties</b> injured</MudText>
+    }
+</MudPaper>
+
+<MudGrid>
+    <MudItem xs="12" md="8">
+        <MudPaper Class="pa-2">
+            @if (_heat is not null)
+            {
+                <LeafletMap @key="_mapKey" Height="520px" ShowCenter="false" Zoom="12" Heat="_heat.Points" Markers="_markers" />
+            }
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Style="height:100%">
+            <MudText Typo="Typo.h6">Hotspots and 7-day risk</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Predicted by the accident-risk model (numbered on the map).</MudText>
+            @if (_heat is { Hotspots.Count: 0 })
+            {
+                <MudText Class="mt-2" Color="Color.Secondary">No accidents in this period.</MudText>
+            }
+            <MudList T="string" Dense="true">
+                @foreach (var (h, i) in (_heat?.Hotspots ?? []).Select((h, i) => (h, i + 1)))
+                {
+                    <MudListItem T="string">
+                        <div class="d-flex align-center gap-2">
+                            <MudAvatar Size="Size.Small" Color="@(h.RiskLevel == "High" ? Color.Error : h.RiskLevel == "Medium" ? Color.Warning : Color.Default)">@i</MudAvatar>
+                            <div>
+                                <MudText Typo="Typo.body2"><b>@h.RiskLevel risk</b> · @h.Accidents accident(s)</MudText>
+                                <MudText Typo="Typo.caption">@h.ExpectedNext7Days.ToString("0.##") expected next 7 days · @h.Latitude.ToString("0.000"), @h.Longitude.ToString("0.000")</MudText>
+                            </div>
+                        </div>
+                    </MudListItem>
+                }
+            </MudList>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Reports</MudText>
+            <MudTable Items="_recent" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
+                <HeaderContent>
+                    <MudTh><MudTableSortLabel InitialDirection="SortDirection.Descending" SortBy="new Func<AccidentDto, object>(x => x.OccurredAt)">When</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel SortBy="new Func<AccidentDto, object>(x => x.Severity)">Severity</MudTableSortLabel></MudTh>
+                    <MudTh>Injured</MudTh><MudTh>Place</MudTh><MudTh>Description</MudTh><MudTh>Reporter</MudTh><MudTh>Status</MudTh>
+                    @if (_isAdmin) { <MudTh></MudTh> }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.OccurredAt.ToString("dd MMM, HH:mm")</MudTd>
+                    <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Severity == AccidentSeverity.Critical ? Color.Error : context.Severity == AccidentSeverity.Serious ? Color.Warning : Color.Default)">@context.Severity</MudChip></MudTd>
+                    <MudTd>@context.Casualties</MudTd>
+                    <MudTd>@(context.Address ?? $"{context.Latitude:0.0000}, {context.Longitude:0.0000}")</MudTd>
+                    <MudTd>@context.Description</MudTd>
+                    <MudTd>@context.ReporterName</MudTd>
+                    <MudTd>@context.Status</MudTd>
+                    @if (_isAdmin)
+                    {
+                        <MudTd>
+                            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Dense="true" Size="Size.Small">
+                                <MudMenuItem OnClick="@(() => SetStatusAsync(context, AccidentStatus.Verified))">Verify</MudMenuItem>
+                                <MudMenuItem OnClick="@(() => SetStatusAsync(context, AccidentStatus.Resolved))">Mark resolved</MudMenuItem>
+                                <MudMenuItem OnClick="@(() => SetStatusAsync(context, AccidentStatus.Rejected))">Reject (false report)</MudMenuItem>
+                            </MudMenu>
+                        </MudTd>
+                    }
+                </RowTemplate>
+                <PagerContent><MudTablePager /></PagerContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private int _days = 90;
+    private AccidentSeverity _min = AccidentSeverity.Minor;
+    private HeatmapDto? _heat;
+    private List<AccidentDto> _recent = [];
+    private List<LeafletMap.MapMarker> _markers = [];
+    private bool _isAdmin;
+    private int _mapKey;
+
+    protected override async Task LoadAsync()
+    {
+        _isAdmin = CurrentUser.IsInRole("Admin");
+        _heat = await Accidents.GetHeatmapAsync(_days, _min);
+        _recent = (await Accidents.GetRecentAsync(_days, includeRejected: _isAdmin)).Where(a => a.Severity >= _min).ToList();
+        _markers = _heat.Hotspots.Select((h, i) => new LeafletMap.MapMarker(i + 1, h.Latitude, h.Longitude,
+            $"#{i + 1} {h.RiskLevel} risk: {h.Accidents} accident(s), {h.ExpectedNext7Days:0.##} expected in 7 days",
+            color: h.RiskLevel == "High" ? "#B71C1C" : h.RiskLevel == "Medium" ? "#EF6C00" : "#757575")).ToList();
+        _mapKey++;
+    }
+
+    private async Task DaysChangedAsync(int d) { _days = d; await LoadAsync(); }
+    private async Task SeverityChangedAsync(AccidentSeverity s) { _min = s; await LoadAsync(); }
+
+    private async Task SetStatusAsync(AccidentDto a, AccidentStatus s)
+    {
+        if (await TryAsync(() => Accidents.SetStatusAsync(a.Id, s), $"Report marked {s.ToString().ToLowerInvariant()}."))
+            await LoadAsync();
+    }
+}

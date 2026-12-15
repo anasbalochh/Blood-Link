@@ -18,6 +18,11 @@ public interface IAppDbContext
     DbSet<CampRegistration> CampRegistrations { get; }
     DbSet<Notification> Notifications { get; }
     DbSet<Feedback> Feedback { get; }
+    DbSet<RecipientProfile> Recipients { get; }
+    DbSet<AccidentReport> Accidents { get; }
+    DbSet<AgentRun> AgentRuns { get; }
+    DbSet<AgentStep> AgentSteps { get; }
+    DbSet<HealthScreening> HealthScreenings { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

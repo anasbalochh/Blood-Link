@@ -1,0 +1,138 @@
+@page "/hospital"
+@attribute [Authorize(Roles = "Hospital")]
+@inherits AppComponentBase
+
+<PageTitle>Hospital dashboard · BloodLink</PageTitle>
+
+@if (_hospital is null)
+{
+    @if (Loading) { <MudProgressLinear Indeterminate="true" /> }
+    else { <MudAlert Severity="Severity.Warning">No hospital profile found for this account.</MudAlert> }
+}
+else
+{
+    <PageHeader Title="@_hospital.Name" Subtitle="@($"Hospital dashboard · {DateTime.Now:dddd dd MMM, HH:mm}")">
+        <MudButton Href="/hospital/requests/new" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="!_hospital.IsVerified">New request</MudButton>
+    </PageHeader>
+
+    @if (!_hospital.IsVerified)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-3">Your hospital is waiting for admin verification. You can post requests and camps once it is verified.</MudAlert>
+    }
+
+    <MudGrid>
+        <MudItem xs="6" md="3">
+            <a href="/hospital/requests" style="text-decoration:none;color:inherit"><MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_open.Count</MudText><MudText Typo="Typo.body2">Open requests</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@_open.Count(r => r.Urgency == Urgency.Critical) critical · @_open.Sum(r => r.UnitsRemaining) units still needed</MudText>
+            </MudPaper></a>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <a href="/hospital/inventory" style="text-decoration:none;color:inherit"><MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@(_inventory?.Groups.Sum(g => g.Units) ?? 0)</MudText><MudText Typo="Typo.body2">Units in stock</MudText>
+                <MudText Typo="Typo.caption" Color="@(_inventory?.LowStock.Count > 0 ? Color.Error : Color.Secondary)">@(_inventory?.LowStock.Count ?? 0) low groups · @(_inventory?.ExpiringBatches ?? 0) batches expiring</MudText>
+            </MudPaper></a>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <a href="/hospital/appointments" style="text-decoration:none;color:inherit"><MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_today.Count</MudText><MudText Typo="Typo.body2">Donor appointments today</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@(_today.FirstOrDefault(a => a.SlotStart > DateTime.Now) is { } n ? $"next at {n.SlotStart:HH:mm}" : "no more today")</MudText>
+            </MudPaper></a>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <a href="/accidents/heatmap" style="text-decoration:none;color:inherit"><MudPaper Class="pa-4" Style="height:100%">
+                <MudText Class="stat-big">@_nearAccidents.Count</MudText><MudText Typo="Typo.body2">Accidents within 10 km (48 h)</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@_nearAccidents.Count(a => a.Severity != AccidentSeverity.Minor) serious or critical</MudText>
+            </MudPaper></a>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Stock by blood group</MudText>
+                @if (_inventory is not null)
+                {
+                    <div class="slot-grid">
+                        @foreach (var g in _inventory.Groups)
+                        {
+                            var d = _plan?.Demand.Groups.FirstOrDefault(x => x.BloodGroup == g.BloodGroup);
+                            <div class="group-tile @(g.IsLow ? "low" : "")">
+                                <div class="g">@g.BloodGroup.ToDisplay()</div>
+                                <div class="u">@g.Units</div>
+                                <MudText Typo="Typo.caption">need @(d?.TotalUnits.ToString("0") ?? "?") in 7 d</MudText>
+                            </div>
+                        }
+                    </div>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">AI resource manager</MudText>
+                    <MudButton Href="/ai/forecast" Variant="Variant.Text" Color="Color.Primary">Forecast</MudButton>
+                </div>
+                @if (_plan is not null)
+                {
+                    <ActionList Actions="_plan.Actions" Max="5" />
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Accidents near you (last 48 hours)</MudText>
+                <LeafletMap Height="300px" Latitude="_hospital.Latitude" Longitude="_hospital.Longitude" RadiusKm="10" CenterLabel="@_hospital.Name" Markers="_accidentMarkers" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4" Style="height:100%">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">Most urgent requests</MudText>
+                    <MudButton Href="/hospital/requests" Variant="Variant.Text" Color="Color.Primary">All</MudButton>
+                </div>
+                @foreach (var r in _open.OrderBy(r => r.Urgency).ThenBy(r => r.RequiredBy).Take(4))
+                {
+                    <div class="d-flex align-center gap-2 mb-2">
+                        <span class="group-chip">@r.BloodGroup.ToDisplay()</span>
+                        <div class="flex-grow-1">
+                            <MudText Typo="Typo.body2"><b>@r.PatientName</b> · @r.Urgency</MudText>
+                            <MudText Typo="Typo.caption">@r.UnitsConfirmed / @r.UnitsRequired donors · by @r.RequiredBy.ToString("dd MMM, HH:mm")</MudText>
+                        </div>
+                    </div>
+                }
+                @if (_open.Count == 0) { <MudText Color="Color.Secondary">No open requests.</MudText> }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" md="3"><BloodCpCard /></MudItem>
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/hospital/find-donors" Icon="@Icons.Material.Filled.Map" Title="Find donors" Text="Compatible, eligible donors on the map." /></MudItem>
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/agents" Icon="@Icons.Material.Filled.SmartToy" Title="AI agents" Text="Ask the coordinator agent to plan and act." /></MudItem>
+        <MudItem xs="12" sm="6" md="3"><QuickLink Href="/hospital/camps" Icon="@Icons.Material.Filled.Campaign" Title="Blood camps" Text="Organise donation drives." /></MudItem>
+    </MudGrid>
+}
+
+@code {
+    private HospitalDto? _hospital;
+    private List<RequestSummaryDto> _open = [];
+    private InventoryOverviewDto? _inventory;
+    private List<AppointmentDto> _today = [];
+    private List<AccidentDto> _nearAccidents = [];
+    private List<LeafletMap.MapMarker> _accidentMarkers = [];
+    private ResourcePlanDto? _plan;
+
+    protected override async Task LoadAsync()
+    {
+        _hospital = await Hospitals.GetByUserAsync(UserId);
+        if (_hospital is null) return;
+        _open = (await Requests.GetForHospitalAsync(UserId)).Where(r => r.Status is RequestStatus.Open or RequestStatus.PartiallyFilled).ToList();
+        _inventory = await Inventory.GetOverviewAsync(UserId);
+        _today = (await Appointments.GetForHospitalAsync(UserId, DateOnly.FromDateTime(DateTime.Now)))
+            .Where(a => a.Status is AppointmentStatus.Booked or AppointmentStatus.Rescheduled).OrderBy(a => a.SlotStart).ToList();
+        _nearAccidents = (await Accidents.GetRecentAsync(2))
+            .Where(a => Geo.HaversineKm(_hospital.Latitude, _hospital.Longitude, a.Latitude, a.Longitude) <= 10).ToList();
+        _accidentMarkers = _nearAccidents.Select(a => new LeafletMap.MapMarker(a.Id, a.Latitude, a.Longitude,
+            $"{a.Severity}: {a.Casualties} injured, {a.OccurredAt:dd MMM HH:mm}", a.Description,
+            a.Severity == AccidentSeverity.Critical ? "#B71C1C" : a.Severity == AccidentSeverity.Serious ? "#EF6C00" : "#757575")).ToList();
+        _plan = await Forecasts.GetResourcePlanAsync(_hospital.Id);
+    }
+}

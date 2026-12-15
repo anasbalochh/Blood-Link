@@ -1,0 +1,17 @@
+@using BloodLink.Application.AI
+@foreach (var a in Actions.Take(Max))
+{
+    <div class="d-flex align-start gap-2 mb-2">
+        <MudChip T="string" Size="Size.Small" Color="@(a.Priority switch { ActionPriority.Critical => Color.Error, ActionPriority.High => Color.Warning, ActionPriority.Medium => Color.Info, _ => Color.Default })">@a.Priority</MudChip>
+        <MudText Typo="Typo.body2">@a.Message</MudText>
+    </div>
+}
+@if (Actions.Count == 0)
+{
+    <MudText Color="Color.Success">Stock covers the 7-day forecast. No action needed.</MudText>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<ResourceAction> Actions { get; set; } = [];
+    [Parameter] public int Max { get; set; } = 5;
+}

@@ -32,7 +32,8 @@ public enum UserRole
 {
     Donor,
     Hospital,
-    Admin
+    Admin,
+    Recipient
 }
 
 public enum AppointmentStatus
@@ -49,4 +50,32 @@ public enum ResponseStatus
     Confirmed,
     Declined,
     Withdrawn
+}
+
+public enum AccidentSeverity
+{
+    Minor,
+    Serious,
+    Critical
+}
+
+public enum AccidentStatus
+{
+    Reported,
+    Verified,
+    Resolved,
+    Rejected
+}
+
+public enum AgentRunStatus
+{
+    Running,
+    Completed,
+    Failed
+}
+
+public enum Disease
+{
+    Anemia,
+    Diabetes
 }

@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using BloodLink.Application.Abstractions;
+using BloodLink.Application.Agents;
+using BloodLink.Application.AI;
 using BloodLink.Application.Dtos;
 using BloodLink.Application.Interfaces;
 using BloodLink.Domain.Enums;
@@ -11,6 +13,8 @@ namespace BloodLink.Web.Api;
 public static class ApiEndpoints
 {
     public record ConsumeDto(int Units);
+    public record AccidentStatusDto(AccidentStatus Status);
+    public record RunAgentDto(string Goal);
 
     public static void MapApiEndpoints(this IEndpointRouteBuilder app)
     {
@@ -122,6 +126,74 @@ public static class ApiEndpoints
             var id = await s.RecordDonationAsync(Uid(u), dto);
             return Results.Created($"/api/donations/{id}", new { id });
         }).RequireAuthorization("Hospital");
+
+        // ---- recipients ----
+        var recipients = api.MapGroup("/recipients").RequireAuthorization("Recipient");
+        recipients.MapGet("/me", async (ClaimsPrincipal u, IRecipientService s) =>
+            await s.GetMeAsync(Uid(u)) is { } me ? Results.Ok(me) : Results.NotFound());
+        recipients.MapPut("/me", async (UpdateRecipientDto dto, ClaimsPrincipal u, IRecipientService s) =>
+        {
+            await s.UpdateProfileAsync(Uid(u), dto);
+            return Results.NoContent();
+        });
+        recipients.MapGet("/me/requests", async (ClaimsPrincipal u, IRecipientService s) => Results.Ok(await s.GetMyRequestsAsync(Uid(u))));
+        recipients.MapPost("/me/requests", async (RecipientRequestDto dto, ClaimsPrincipal u, IRecipientService s) =>
+        {
+            var id = await s.CreateRequestAsync(Uid(u), dto);
+            return Results.Created($"/api/requests/{id}", new { id });
+        });
+        recipients.MapPost("/me/requests/{id:int}/cancel", async (int id, ClaimsPrincipal u, IRecipientService s) =>
+        {
+            await s.CancelRequestAsync(Uid(u), id);
+            return Results.NoContent();
+        });
+        recipients.MapGet("/me/supply", async (ClaimsPrincipal u, IRecipientService s) => Results.Ok(await s.GetNearbySupplyAsync(Uid(u))));
+
+        // ---- Blood CP ----
+        api.MapGet("/blood-cp", async (IBloodCpService s) => Results.Ok(await s.GetAvailabilityAsync()));
+
+        // ---- accidents ----
+        var accidents = api.MapGroup("/accidents").RequireAuthorization();
+        accidents.MapPost("/", async (ReportAccidentDto dto, ClaimsPrincipal u, IAccidentService s) =>
+        {
+            var id = await s.ReportAsync(Uid(u), dto);
+            return Results.Created($"/api/accidents/{id}", new { id });
+        });
+        accidents.MapGet("/", async (IAccidentService s, int? days) => Results.Ok(await s.GetRecentAsync(Math.Clamp(days ?? 30, 1, 365))));
+        accidents.MapGet("/mine", async (ClaimsPrincipal u, IAccidentService s) => Results.Ok(await s.GetMineAsync(Uid(u))));
+        accidents.MapGet("/heatmap", async (IAccidentService s, int? days, AccidentSeverity? minSeverity) =>
+            Results.Ok(await s.GetHeatmapAsync(Math.Clamp(days ?? 90, 1, 365), minSeverity ?? AccidentSeverity.Minor)));
+        accidents.MapPost("/{id:int}/status", async (int id, AccidentStatusDto dto, IAccidentService s) =>
+        {
+            await s.SetStatusAsync(id, dto.Status);
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        // ---- AI: forecasts, resource plan, disease prediction ----
+        var ai = api.MapGroup("/ai");
+        ai.MapGet("/forecast/accidents", async (IForecastService s, int? days) => Results.Ok(await s.GetAccidentForecastAsync(days ?? 7)))
+            .RequireAuthorization();
+        ai.MapGet("/forecast/demand", async (IForecastService s, int? hospitalId) => Results.Ok(await s.GetDemandForecastAsync(hospitalId)))
+            .RequireAuthorization(p => p.RequireRole("Admin", "Hospital"));
+        ai.MapGet("/resource-plan", async (IForecastService s, int? hospitalId) => Results.Ok(await s.GetResourcePlanAsync(hospitalId)))
+            .RequireAuthorization(p => p.RequireRole("Admin", "Hospital"));
+        ai.MapGet("/disease/models", (IDiseasePredictionService s) => Results.Ok(s.Models()));
+        ai.MapPost("/disease/anemia", async (AnemiaInput input, ClaimsPrincipal u, IDiseasePredictionService s) =>
+            Results.Ok(await s.PredictAnemiaAsync(u.Identity?.IsAuthenticated == true ? Uid(u) : null, input)));
+        ai.MapPost("/disease/diabetes", async (DiabetesInput input, ClaimsPrincipal u, IDiseasePredictionService s) =>
+            Results.Ok(await s.PredictDiabetesAsync(u.Identity?.IsAuthenticated == true ? Uid(u) : null, input)));
+
+        // ---- agents ----
+        var agentsApi = api.MapGroup("/agents").RequireAuthorization(p => p.RequireRole("Admin", "Hospital"));
+        agentsApi.MapGet("/", (IAgentOrchestrator o) => Results.Ok(new { planner = o.PlannerName, agents = o.Agents() }));
+        agentsApi.MapGet("/runs", async (IAgentOrchestrator o) => Results.Ok(await o.GetRunsAsync()));
+        agentsApi.MapGet("/runs/{id:int}", async (int id, IAgentOrchestrator o) =>
+            await o.GetRunAsync(id) is { } run ? Results.Ok(run) : Results.NotFound());
+        agentsApi.MapPost("/runs", async (RunAgentDto dto, ClaimsPrincipal u, IAgentOrchestrator o) =>
+        {
+            if (string.IsNullOrWhiteSpace(dto.Goal)) return Results.BadRequest(new { error = "Goal is required." });
+            return Results.Ok(await o.RunAsync(new AgentJob(dto.Goal.Trim(), AgentTriggers.Manual, Uid(u))));
+        });
 
         // ---- inventory ----
         var inv = api.MapGroup("/inventory").RequireAuthorization("Hospital");

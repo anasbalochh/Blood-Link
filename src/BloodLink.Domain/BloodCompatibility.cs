@@ -21,6 +21,38 @@ public static class BloodCompatibility
 
     public static bool CanDonate(BloodGroup donor, BloodGroup recipient) => DonorsFor[recipient].Contains(donor);
 
+    /// <summary>Recipient groups that can receive red cells from this donor group.</summary>
+    public static IReadOnlyList<BloodGroup> CompatibleRecipientGroups(BloodGroup donor) =>
+        Enum.GetValues<BloodGroup>().Where(r => CanDonate(donor, r)).ToList();
+
+    /// <summary>Plasma follows the reverse ABO rule (AB plasma is universal, O receives any plasma); Rh does not matter.</summary>
+    public static bool CanDonatePlasma(BloodGroup donor, BloodGroup recipient)
+    {
+        var d = Abo(donor);
+        var r = Abo(recipient);
+        return d == "AB" || d == r || r == "O";
+    }
+
+    public static IReadOnlyList<BloodGroup> CompatiblePlasmaDonorGroups(BloodGroup recipient) =>
+        Enum.GetValues<BloodGroup>().Where(d => CanDonatePlasma(d, recipient)).ToList();
+
+    public static string Abo(BloodGroup g) => g.ToDisplay().TrimEnd('+', '-');
+
+    public static bool IsRhPositive(BloodGroup g) => g.ToDisplay().EndsWith('+');
+
+    /// <summary>Approximate share of each group in Pakistan's population (sums to 1). Used to split city-wide demand by group.</summary>
+    public static readonly IReadOnlyDictionary<BloodGroup, double> PopulationShare = Normalise(new Dictionary<BloodGroup, double>
+    {
+        [BloodGroup.B_POS] = 30, [BloodGroup.O_POS] = 28, [BloodGroup.A_POS] = 22, [BloodGroup.AB_POS] = 8,
+        [BloodGroup.B_NEG] = 3.5, [BloodGroup.O_NEG] = 3.5, [BloodGroup.A_NEG] = 3, [BloodGroup.AB_NEG] = 1,
+    });
+
+    private static Dictionary<BloodGroup, double> Normalise(Dictionary<BloodGroup, double> d)
+    {
+        var total = d.Values.Sum();
+        return d.ToDictionary(x => x.Key, x => x.Value / total);
+    }
+
     public static string ToDisplay(this BloodGroup g) => g switch
     {
         BloodGroup.A_POS => "A+",

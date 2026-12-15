@@ -28,6 +28,7 @@ public static class AccountEndpoints
         public string? Address { get; set; }
         public string? HospitalName { get; set; }
         public string? LicenceNo { get; set; }
+        public string? MedicalCondition { get; set; }
     }
 
     public static void MapAccountEndpoints(this IEndpointRouteBuilder app)
@@ -46,7 +47,8 @@ public static class AccountEndpoints
         g.MapPost("/signup", async ([FromForm] RegisterForm form, AccountService accounts) =>
         {
             var asHospital = form.As == "hospital";
-            string Back(string err) => $"/account/register?as={(asHospital ? "hospital" : "donor")}&error={Uri.EscapeDataString(err)}";
+            var asRecipient = form.As == "recipient";
+            string Back(string err) => $"/account/register?as={(asHospital ? "hospital" : asRecipient ? "recipient" : "donor")}&error={Uri.EscapeDataString(err)}";
             if (form.Password != form.ConfirmPassword) return Results.Redirect(Back("Passwords do not match."));
 
             var result = await accounts.RegisterAsync(new RegisterRequest
@@ -54,12 +56,13 @@ public static class AccountEndpoints
                 FullName = form.FullName,
                 Email = form.Email,
                 Password = form.Password,
-                Role = asHospital ? UserRole.Hospital : UserRole.Donor,
+                Role = asHospital ? UserRole.Hospital : asRecipient ? UserRole.Recipient : UserRole.Donor,
                 BloodGroup = string.IsNullOrWhiteSpace(form.BloodGroup) ? null : BloodCompatibility.Parse(form.BloodGroup),
                 Phone = form.Phone,
                 Address = form.Address,
                 HospitalName = form.HospitalName,
-                LicenceNo = form.LicenceNo
+                LicenceNo = form.LicenceNo,
+                MedicalCondition = form.MedicalCondition
             });
             return result.Succeeded
                 ? Results.LocalRedirect(AccountService.HomeFor(result.User!.Role))

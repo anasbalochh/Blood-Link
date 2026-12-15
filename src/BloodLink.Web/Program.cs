@@ -64,6 +64,7 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<UserAdminService>();
 builder.Services.AddHostedService<MaintenanceWorker>();
+builder.Services.AddHostedService<AgentWorker>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();

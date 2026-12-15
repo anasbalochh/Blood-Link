@@ -1,0 +1,112 @@
+@page "/ai/forecast"
+@attribute [Authorize(Roles = "Admin,Hospital")]
+@inherits AppComponentBase
+@using BloodLink.Application.AI
+
+<PageTitle>AI forecast & resources · BloodLink</PageTitle>
+
+<PageHeader Title="AI forecast & resource management" Subtitle="@Scope">
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">Refresh</MudButton>
+</PageHeader>
+
+@if (_plan is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    var acc = _plan.Demand.Accidents;
+    <MudGrid Class="mb-2">
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4" Style="height:100%"><MudText Class="stat-big">@acc.ExpectedAccidents.ToString("0.#")</MudText><MudText Typo="Typo.body2">accidents expected in 7 days</MudText><MudText Typo="Typo.caption" Color="Color.Secondary">@acc.ExpectedSeriousAccidents.ToString("0.#") serious · from @acc.HistoryCount reports</MudText></MudPaper></MudItem>
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4" Style="height:100%"><MudText Class="stat-big">@_plan.Demand.TotalUnits.ToString("0")</MudText><MudText Typo="Typo.body2">blood units needed in 7 days</MudText><MudText Typo="Typo.caption" Color="Color.Secondary">@acc.ExpectedUnits.ToString("0.#") because of accidents</MudText></MudPaper></MudItem>
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4" Style="height:100%"><MudText Class="stat-big">@_plan.Demand.Groups.Count(g => g.Gap > 0)</MudText><MudText Typo="Typo.body2">groups below target</MudText><MudText Typo="Typo.caption" Color="Color.Secondary">target = 7-day demand × 1.2</MudText></MudPaper></MudItem>
+        <MudItem xs="6" md="3"><MudPaper Class="pa-4" Style="height:100%"><MudText Class="stat-big">@_plan.Actions.Count</MudText><MudText Typo="Typo.body2">recommended actions</MudText><MudText Typo="Typo.caption" Color="Color.Secondary">@_plan.Actions.Count(a => a.Priority <= ActionPriority.High) high or critical</MudText></MudPaper></MudItem>
+    </MudGrid>
+
+    <MudGrid>
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Demand vs stock by blood group (next 7 days)</MudText>
+                <MudChart ChartType="ChartType.Bar" ChartSeries="_series" XAxisLabels="_labels" Width="100%" Height="280px" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Accident forecast</MudText>
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <thead><tr><th>Day</th><th>Weather</th><th>Expected accidents</th></tr></thead>
+                    <tbody>
+                        @foreach (var d in acc.Days)
+                        {
+                            <tr><td>@d.Date.ToString("ddd dd MMM")</td><td>@d.Weather @(d.WeatherFactor > 1 ? $"(×{d.WeatherFactor})" : "")</td><td>@d.ExpectedAccidents.ToString("0.##")</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Recency-weighted rate of reported accidents (half-life 30 days) × day-of-week pattern × weather rule (Open-Meteo).</MudText>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Rule-based resource plan</MudText>
+                <MudTable Items="_plan.Actions" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
+                    <HeaderContent>
+                        <MudTh><MudTableSortLabel SortBy="new Func<ResourceAction, object>(x => x.Priority)">Priority</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<ResourceAction, object>(x => x.Kind)">Action</MudTableSortLabel></MudTh>
+                        <MudTh>Group</MudTh><MudTh>Units</MudTh><MudTh>Recommendation</MudTh><MudTh>Rule</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@PriorityColor(context.Priority)">@context.Priority</MudChip></MudTd>
+                        <MudTd>@context.Kind</MudTd>
+                        <MudTd>@(context.BloodGroup?.ToDisplay() ?? "all")</MudTd>
+                        <MudTd>@context.Units</MudTd>
+                        <MudTd>@context.Message</MudTd>
+                        <MudTd><MudText Typo="Typo.caption">@context.Rule</MudText></MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent><MudText Color="Color.Success">Stock covers the forecast. No action needed.</MudText></NoRecordsContent>
+                    <PagerContent><MudTablePager /></PagerContent>
+                </MudTable>
+                <MudExpansionPanels Class="mt-3" Elevation="0">
+                    <MudExpansionPanel Text="How the rules work">
+                        <ul>
+                            <li><b>R1 shortage:</b> target stock = 7-day forecast × @ResourceManager.SafetyFactor (at least @ResourceManager.MinimumTarget units); anything below is a shortage.</li>
+                            <li><b>R2 transfer:</b> a shortage is first covered from hospitals within @ResourceManager.TransferRadiusKm km that hold more than their own target, nearest first.</li>
+                            <li><b>R3 donor outreach:</b> what transfers cannot cover becomes a call to eligible compatible donors (Critical when stock is 0, High when below half the target).</li>
+                            <li><b>R4 camp:</b> a city-wide shortage of @ResourceManager.CampThresholdUnits+ units triggers a donation camp recommendation.</li>
+                            <li><b>R5 expiring stock:</b> units expiring within 3 days go to a hospital that is short, otherwise they are issued first (FIFO).</li>
+                            <li><b>R6 trauma reserve:</b> when serious accidents are forecast, keep at least @ResourceManager.ONegReserve O- units in the city.</li>
+                        </ul>
+                    </MudExpansionPanel>
+                </MudExpansionPanels>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private ResourcePlanDto? _plan;
+    private int? _hospitalId;
+    private List<ChartSeries> _series = [];
+    private string[] _labels = [];
+    private string Scope => _plan is null ? "" : $"{_plan.Demand.Scope} · generated {_plan.GeneratedAt:dd MMM, HH:mm}";
+
+    protected override async Task LoadAsync()
+    {
+        if (CurrentUser.IsInRole("Hospital")) _hospitalId = (await Hospitals.GetByUserAsync(UserId))?.Id;
+        _plan = await Forecasts.GetResourcePlanAsync(_hospitalId);
+        _labels = _plan.Demand.Groups.Select(g => g.BloodGroup.ToDisplay()).ToArray();
+        _series =
+        [
+            new ChartSeries { Name = "Forecast demand", Data = _plan.Demand.Groups.Select(g => Math.Round(g.TotalUnits, 1)).ToArray() },
+            new ChartSeries { Name = "In stock", Data = _plan.Demand.Groups.Select(g => (double)g.InStock).ToArray() },
+        ];
+    }
+
+    private static Color PriorityColor(ActionPriority p) => p switch
+    {
+        ActionPriority.Critical => Color.Error,
+        ActionPriority.High => Color.Warning,
+        ActionPriority.Medium => Color.Info,
+        _ => Color.Default
+    };
+}

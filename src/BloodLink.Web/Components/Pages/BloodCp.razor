@@ -1,0 +1,134 @@
+@page "/blood-cp"
+@inherits AppComponentBase
+
+<PageTitle>Blood CP · BloodLink</PageTitle>
+
+<PageHeader Title="Blood CP" Subtitle="Blood compatibility panel: who can give to whom, with live stock and eligible donors for every group." />
+
+<MudGrid>
+    <MudItem xs="12" md="5">
+        <MudPaper Class="pa-4" Style="height:100%">
+            <MudText Typo="Typo.h6" Class="mb-2">Compatibility checker</MudText>
+            <MudSelect T="BloodGroup" @bind-Value="_selected" Label="Blood group" ToStringFunc="@(g => g.ToDisplay())" Variant="Variant.Outlined">
+                @foreach (var g in Enum.GetValues<BloodGroup>())
+                {
+                    <MudSelectItem Value="g">@g.ToDisplay()</MudSelectItem>
+                }
+            </MudSelect>
+            <MudText Class="mt-4"><b>As a donor</b>, @_selected.ToDisplay() red cells can go to:</MudText>
+            <div>@foreach (var r in BloodCompatibility.CompatibleRecipientGroups(_selected)) { <span class="group-chip">@r.ToDisplay()</span> }</div>
+            <MudText Class="mt-3"><b>As a patient</b>, @_selected.ToDisplay() can receive red cells from:</MudText>
+            <div>@foreach (var d in BloodCompatibility.CompatibleDonorGroups(_selected)) { <span class="group-chip">@d.ToDisplay()</span> }</div>
+            <MudText Class="mt-3"><b>Plasma</b> for @_selected.ToDisplay() can come from:</MudText>
+            <div>@foreach (var d in BloodCompatibility.CompatiblePlasmaDonorGroups(_selected)) { <span class="group-chip">@d.ToDisplay()</span> }</div>
+            @if (Row(_selected) is { } a)
+            {
+                <MudAlert Class="mt-4" Dense="true" Severity="@(a.UnitsInStock == 0 ? Severity.Error : a.UnitsInStock < 5 ? Severity.Warning : Severity.Success)">
+                    @a.UnitsInStock unit(s) of @_selected.ToDisplay() in stock · @a.EligibleDonors eligible donor(s) · about @((a.PopulationShare * 100).ToString("0.#"))% of people in Pakistan
+                </MudAlert>
+            }
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">O- is the universal red-cell donor and AB+ the universal recipient. For plasma it is the other way round: AB plasma suits everyone.</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="7">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Red-cell compatibility matrix</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">Rows are donors, columns are recipients. ✓ means the donor's red cells are safe for the recipient.</MudText>
+            <table class="cp-matrix">
+                <tr>
+                    <th>Donor ↓ / Recipient →</th>
+                    @foreach (var r in Enum.GetValues<BloodGroup>())
+                    {
+                        <th class="@(r == _selected ? "hl" : "")">@r.ToDisplay()</th>
+                    }
+                </tr>
+                @foreach (var d in Enum.GetValues<BloodGroup>())
+                {
+                    <tr>
+                        <th class="@(d == _selected ? "hl" : "")">@d.ToDisplay()</th>
+                        @foreach (var r in Enum.GetValues<BloodGroup>())
+                        {
+                            var ok = BloodCompatibility.CanDonate(d, r);
+                            <td class="@(ok ? "yes" : "no") @(d == _selected || r == _selected ? "hl" : "")">@(ok ? "✓" : "·")</td>
+                        }
+                    </tr>
+                }
+            </table>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Live availability by group</MudText>
+            @if (_rows is null)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else
+            {
+                <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" OnRowClick="@((TableRowClickEventArgs<GroupAvailabilityDto> e) => _selected = e.Item!.BloodGroup)">
+                    <HeaderContent>
+                        <MudTh><MudTableSortLabel SortBy="new Func<GroupAvailabilityDto, object>(x => x.BloodGroup)">Group</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<GroupAvailabilityDto, object>(x => x.UnitsInStock)">Units in stock</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<GroupAvailabilityDto, object>(x => x.EligibleDonors)">Eligible donors</MudTableSortLabel></MudTh>
+                        <MudTh>Registered donors</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Can receive from</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><span class="group-chip">@context.BloodGroup.ToDisplay()</span></MudTd>
+                        <MudTd>@context.UnitsInStock</MudTd>
+                        <MudTd>@context.EligibleDonors</MudTd>
+                        <MudTd>@context.RegisteredDonors</MudTd>
+                        <MudTd>
+                            <MudChip T="string" Size="Size.Small" Color="@(context.UnitsInStock == 0 ? Color.Error : context.UnitsInStock < 5 ? Color.Warning : Color.Success)">@context.Status</MudChip>
+                        </MudTd>
+                        <MudTd>@string.Join(", ", context.CanReceiveFrom.Select(g => g.ToDisplay()))</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12">
+        <MudPaper Class="pa-4">
+            <div class="d-flex align-center mb-2">
+                <MudText Typo="Typo.h6" Class="flex-grow-1">Upcoming blood camps</MudText>
+                <MudButton Href="/camps" Variant="Variant.Text" Color="Color.Primary">All camps</MudButton>
+            </div>
+            @if (_camps.Count == 0)
+            {
+                <MudText Color="Color.Secondary">No camps scheduled.</MudText>
+            }
+            <MudGrid>
+                @foreach (var c in _camps)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudPaper Outlined="true" Class="pa-3">
+                            <MudText><b>@c.Title</b></MudText>
+                            <MudText Typo="Typo.body2">@c.CampDate.ToString("ddd dd MMM") · @c.Venue</MudText>
+                            <MudText Typo="Typo.caption">@c.Registered / @c.Capacity registered</MudText>
+                        </MudPaper>
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private BloodGroup _selected = BloodGroup.O_POS;
+    private List<GroupAvailabilityDto>? _rows;
+    private List<CampDto> _camps = [];
+
+    protected override async Task LoadAsync()
+    {
+        if (CurrentUser.IsInRole("Donor") && await Donors.GetMeAsync(UserId) is { } d) _selected = d.BloodGroup;
+        else if (CurrentUser.IsInRole("Recipient") && await Recipients.GetMeAsync(UserId) is { } r) _selected = r.BloodGroup;
+        _rows = await BloodCp.GetAvailabilityAsync();
+        _camps = await Camps.GetUpcomingAsync(includeForecast: false, take: 4);
+    }
+
+    private GroupAvailabilityDto? Row(BloodGroup g) => _rows?.FirstOrDefault(x => x.BloodGroup == g);
+}
